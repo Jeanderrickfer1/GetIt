@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 import yt_dlp
 
-app = FastAPI(title="GetIt yt-dlp API", version="2.1.0")
+app = FastAPI(title="GetIt yt-dlp API", version="2.2.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -21,7 +21,22 @@ app.add_middleware(
 URL_REGEX = re.compile(r"^https?://", re.IGNORECASE)
 
 
-def resolve_cookies_file() -> str:
+class MediaQueryReq(BaseModel):
+    query: str
+    limit: int = 6
+
+
+class DownloadReq(BaseModel):
+    url: str
+    quality: str = "1080p"  # "1080p", "720p", "mp3"
+    title: Optional[str] = None
+
+
+def is_url(value: str) -> bool:
+    return bool(URL_REGEX.match(value.strip()))
+
+
+def get_active_cookies_file() -> str:
     env_path = os.environ.get("YTDLP_COOKIES_FILE", "").strip()
     if env_path and os.path.isfile(env_path):
         return env_path
@@ -47,24 +62,6 @@ def resolve_cookies_file() -> str:
     return ""
 
 
-COOKIES_FILE = resolve_cookies_file()
-
-
-class MediaQueryReq(BaseModel):
-    query: str
-    limit: int = 6
-
-
-class DownloadReq(BaseModel):
-    url: str
-    quality: str = "1080p"  # "1080p", "720p", "mp3"
-    title: Optional[str] = None
-
-
-def is_url(value: str) -> bool:
-    return bool(URL_REGEX.match(value.strip()))
-
-
 def base_yt_opts() -> dict:
     opts = {
         "quiet": True,
@@ -76,8 +73,9 @@ def base_yt_opts() -> dict:
             }
         },
     }
-    if COOKIES_FILE and os.path.isfile(COOKIES_FILE):
-        opts["cookiefile"] = COOKIES_FILE
+    cookies_path = get_active_cookies_file()
+    if cookies_path and os.path.isfile(cookies_path):
+        opts["cookiefile"] = cookies_path
     return opts
 
 
@@ -209,10 +207,11 @@ def build_ydl_opts(quality: str, out_tmpl: str) -> dict:
 
 @app.get("/health")
 def health_check():
+    cookies_path = get_active_cookies_file()
     return {
         "status": "ok",
         "service": "GetIt yt-dlp API",
-        "cookies_loaded": bool(COOKIES_FILE and os.path.isfile(COOKIES_FILE)),
+        "cookies_loaded": bool(cookies_path and os.path.isfile(cookies_path)),
     }
 
 
@@ -242,7 +241,7 @@ def media_info(req: MediaQueryReq):
 
     results = search_entries(raw, limit=req.limit, music_mode=False)
     if not results:
-        raise HTTPException(status_code=404, detail="Aucune vidéo correspondante trouvée (YouTube bloque peut-être l'IP du serveur sans cookies).")
+        raise HTTPException(status_code=404, detail="Aucune vidéo correspondante trouvée.")
     top = results[0]
     return {
         "mode": "search",
@@ -285,6 +284,41 @@ def download_media(req: DownloadReq):
         raise
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Échec du téléchargement : {exc}")
+
+
+@app.get("/api/stream-video")
+def stream_video(q: str = Query(..., min_length=1)):
+    target = q.strip() if is_url(q) else None
+    if not target:
+        matches = search_entries(q, limit=1, music_mode=False)
+        if not matches:
+            raise HTTPException(status_code=404, detail="Vidéo introuvable.")
+        target = matches[0]["webpage_url"]
+
+    tmp_dir = tempfile.mkdtemp(prefix="getit_vstream_")
+    out_tmpl = os.path.join(tmp_dir, "video.%(ext)s")
+    opts = build_ydl_opts("720p", out_tmpl)
+
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(target, download=True)
+            filepath = ydl.prepare_filename(info)
+            if not os.path.exists(filepath):
+                mp4_fallback = os.path.join(tmp_dir, "video.mp4")
+                filepath = mp4_fallback if os.path.exists(mp4_fallback) else filepath
+            if not os.path.exists(filepath):
+                raise HTTPException(status_code=500, detail="Flux vidéo indisponible.")
+
+        def iter_video():
+            with open(filepath, "rb") as f:
+                while chunk := f.read(65536):
+                    yield chunk
+
+        return StreamingResponse(iter_video(), media_type="video/mp4")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Erreur lecture vidéo : {exc}")
 
 
 @app.post("/api/search-music")
