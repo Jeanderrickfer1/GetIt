@@ -68,19 +68,17 @@
     <!-- Contenu Principal -->
     <main class="flex-1 max-w-3xl w-full mx-auto px-4 py-6">
 
-        <!-- ONGLET 1 : VIDÉOS (LIEN OU RECHERCHE MOT-CLÉ) -->
+        <!-- ONGLET 1 : VIDÉOS -->
         <section id="tab-downloader" class="space-y-5">
             <div class="text-center space-y-1">
-                <h2 class="text-2xl font-extrabold tracking-tight">Téléchargez avec GetIt</h2>
-                <p class="text-slate-400 text-xs">Collez un lien (YouTube, TikTok, Instagram, X...) ou saisissez un titre à rechercher.</p>
+                <h2 class="text-2xl font-extrabold tracking-tight">Téléchargez & lisez avec GetIt</h2>
+                <p class="text-slate-400 text-xs">Collez un lien ou saisissez un titre pour lire ou télécharger.</p>
             </div>
 
             <div class="glass-panel p-5 rounded-2xl space-y-3.5 shadow-xl">
-                <div class="relative">
-                    <input type="text" id="video-url-input" onkeydown="if(event.key==='Enter') analyzeVideo()"
-                        placeholder="Lien vidéo ou nom de vidéo (ex: clip officiel, tutoriel...)"
-                        class="w-full bg-slate-950/80 border border-slate-700/80 rounded-xl px-4 py-3.5 text-sm focus:outline-none focus:border-indigo-500 text-slate-100 placeholder:text-slate-500">
-                </div>
+                <input type="text" id="video-url-input" onkeydown="if(event.key==='Enter') analyzeVideo()"
+                    placeholder="Lien vidéo ou nom de vidéo (ex: clip officiel, tutoriel...)"
+                    class="w-full bg-slate-950/80 border border-slate-700/80 rounded-xl px-4 py-3.5 text-sm focus:outline-none focus:border-indigo-500 text-slate-100 placeholder:text-slate-500">
                 <button onclick="analyzeVideo()" id="btn-analyze"
                     class="w-full py-3.5 bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:opacity-95 transition font-bold text-sm rounded-xl shadow-lg shadow-indigo-600/20 flex items-center justify-center space-x-2">
                     <i class="fa-solid fa-magnifying-glass"></i>
@@ -88,7 +86,7 @@
                 </button>
             </div>
 
-            <!-- Liste de propositions quand une recherche texte retourne plusieurs vidéos -->
+            <!-- Propositions multiples -->
             <div id="video-candidates" class="hidden glass-panel p-4 rounded-2xl space-y-3">
                 <div class="flex items-center justify-between">
                     <h3 class="text-xs font-bold uppercase tracking-wider text-indigo-400">Propositions proches — Sélectionnez une vidéo</h3>
@@ -97,7 +95,7 @@
                 <div id="candidates-list" class="space-y-2.5"></div>
             </div>
 
-            <!-- Média sélectionné prêt au téléchargement -->
+            <!-- Média sélectionné -->
             <div id="video-result" class="hidden glass-panel p-5 rounded-2xl space-y-4 border border-indigo-500/30">
                 <div class="flex items-center space-x-3.5">
                     <img id="vid-thumb" src="" alt="Miniature" class="w-24 h-16 rounded-xl object-cover bg-slate-800 shrink-0">
@@ -107,16 +105,27 @@
                         <p id="vid-url-preview" class="text-[11px] text-slate-400 truncate mt-0.5"></p>
                     </div>
                 </div>
-                <div class="grid grid-cols-3 gap-2.5">
-                    <button onclick="downloadMedia('1080p')" id="dl-1080p"
+
+                <!-- Lecteur vidéo intégré -->
+                <div id="video-player-box" class="hidden space-y-2">
+                    <video id="getit-video-player" controls playsinline class="w-full rounded-xl bg-black border border-slate-800 max-h-64"></video>
+                    <p id="video-player-status" class="text-[11px] text-slate-400"></p>
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <button onclick="playSelectedVideo()"
+                        class="py-2.5 bg-emerald-600/25 hover:bg-emerald-600/40 transition border border-emerald-500/50 rounded-xl text-xs font-bold text-emerald-200">
+                        <i class="fa-solid fa-play mr-1"></i> Lire
+                    </button>
+                    <button onclick="downloadMedia('1080p')"
                         class="py-2.5 bg-indigo-600/25 hover:bg-indigo-600/40 transition border border-indigo-500/50 rounded-xl text-xs font-bold">
                         MP4 1080p
                     </button>
-                    <button onclick="downloadMedia('720p')" id="dl-720p"
+                    <button onclick="downloadMedia('720p')"
                         class="py-2.5 bg-slate-800 hover:bg-slate-700 transition border border-slate-700 rounded-xl text-xs font-bold">
                         MP4 720p
                     </button>
-                    <button onclick="downloadMedia('mp3')" id="dl-mp3"
+                    <button onclick="downloadMedia('mp3')"
                         class="py-2.5 bg-pink-600/25 hover:bg-pink-600/40 transition border border-pink-500/50 rounded-xl text-xs font-bold">
                         MP3 Audio
                     </button>
@@ -124,11 +133,11 @@
             </div>
         </section>
 
-        <!-- ONGLET 2 : RECHERCHE MUSICALE COMPLÈTE -->
+        <!-- ONGLET 2 : MUSIQUES COMPLÈTES -->
         <section id="tab-music" class="hidden space-y-5">
             <div class="text-center space-y-1">
                 <h2 class="text-2xl font-extrabold tracking-tight">Musiques complètes</h2>
-                <p class="text-slate-400 text-xs">Recherche avancée des titres complets (écoute & téléchargement MP3).</p>
+                <p class="text-slate-400 text-xs">Écoutez et téléchargez les morceaux complets en MP3.</p>
             </div>
 
             <div class="glass-panel p-4 rounded-2xl flex gap-2">
@@ -143,7 +152,7 @@
             <div id="music-grid" class="space-y-3"></div>
         </section>
 
-        <!-- ONGLET 3 : RECONNAISSANCE AUDIO (SHAZAM IA) -->
+        <!-- ONGLET 3 : RECONNAISSANCE AUDIO -->
         <section id="tab-shazam" class="hidden space-y-5">
             <div class="text-center space-y-1">
                 <h2 class="text-2xl font-extrabold tracking-tight">Identifier la musique</h2>
@@ -197,7 +206,7 @@
                 <h3 class="font-bold text-base">Serveur Backend yt-dlp</h3>
                 <span id="health-status" class="text-[11px] text-slate-400"></span>
             </div>
-            <p class="text-xs text-slate-400">Collez l'URL de votre service Render pour les recherches avancées, morceaux complets et téléchargements :</p>
+            <p class="text-xs text-slate-400">Collez l'URL de votre service Render pour les recherches avancées, lecture, morceaux complets et téléchargements :</p>
             <input type="url" id="backend-url" placeholder="https://getit-xxxx.onrender.com"
                 class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-100">
             <div class="flex items-center justify-between pt-1">
@@ -216,12 +225,26 @@
 
     <script>
         const audio = document.getElementById('audio-player');
+        const videoPlayer = document.getElementById('getit-video-player');
         let backendApi = localStorage.getItem('getit_api') || '';
         let selectedMediaUrl = '';
         let selectedMediaTitle = '';
 
         document.getElementById('backend-url').value = backendApi;
         updateApiBadge();
+
+        audio.addEventListener('error', () => {
+            if (audio.src) {
+                document.getElementById('player-artist').textContent = 'Erreur flux audio (vérifiez les cookies YouTube sur Render)';
+                document.getElementById('player-btn').innerHTML = '<i class="fa-solid fa-play text-xs"></i>';
+            }
+        });
+
+        videoPlayer.addEventListener('error', () => {
+            if (videoPlayer.src) {
+                document.getElementById('video-player-status').textContent = 'Impossible de lire la vidéo (YouTube bloque peut-être le serveur sans cookies).';
+            }
+        });
 
         function escapeJs(str = '') {
             return String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
@@ -270,7 +293,8 @@
             statusEl.textContent = 'Vérification...';
             try {
                 const res = await fetch(`${candidate}/health`);
-                statusEl.textContent = res.ok ? 'En ligne ✓' : `HTTP ${res.status}`;
+                const data = await res.json().catch(() => ({}));
+                statusEl.textContent = res.ok ? `En ligne ✓ ${data.cookies_loaded ? '(Cookies OK)' : '(Sans cookies)'}` : `HTTP ${res.status}`;
             } catch {
                 statusEl.textContent = 'Injoignable (réveil possible)';
             }
@@ -284,6 +308,27 @@
             document.getElementById('vid-url-preview').textContent = selectedMediaUrl;
             if (item.thumbnail) document.getElementById('vid-thumb').src = item.thumbnail;
             document.getElementById('video-result').classList.remove('hidden');
+            document.getElementById('video-player-box').classList.add('hidden');
+        }
+
+        function playSelectedVideo() {
+            const target = selectedMediaUrl || document.getElementById('video-url-input').value.trim();
+            if (!target) return alert('Sélectionnez ou saisissez d\'abord une vidéo.');
+            if (!backendApi) return alert('Ajoutez d\'abord l\'URL de votre serveur Render dans "API Backend".');
+
+            audio.pause();
+            document.getElementById('player-btn').innerHTML = '<i class="fa-solid fa-play text-xs"></i>';
+
+            const box = document.getElementById('video-player-box');
+            const status = document.getElementById('video-player-status');
+            box.classList.remove('hidden');
+            status.textContent = 'Chargement du flux vidéo...';
+            videoPlayer.src = `${backendApi}/api/stream-video?q=${encodeURIComponent(target)}`;
+            videoPlayer.play().then(() => {
+                status.textContent = `Lecture en cours : ${selectedMediaTitle || target}`;
+            }).catch(() => {
+                status.textContent = 'Préparation du flux en cours ou blocage YouTube côté serveur.';
+            });
         }
 
         async function analyzeVideo() {
@@ -428,7 +473,6 @@
                 }
             }
 
-            // Repli iTunes si aucune API Backend n'est encore configurée
             const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=8`);
             const data = await res.json();
             grid.innerHTML = '';
@@ -475,12 +519,17 @@
         }
 
         function playAudio(url, title, artist, cover) {
+            videoPlayer.pause();
             audio.src = url;
-            audio.play();
             document.getElementById('player-title').textContent = title;
             document.getElementById('player-artist').textContent = artist;
             if (cover) document.getElementById('player-cover').src = cover;
-            document.getElementById('player-btn').innerHTML = '<i class="fa-solid fa-pause text-xs"></i>';
+            audio.play().then(() => {
+                document.getElementById('player-btn').innerHTML = '<i class="fa-solid fa-pause text-xs"></i>';
+            }).catch(() => {
+                document.getElementById('player-artist').textContent = 'Lecture impossible ou blocage YouTube';
+                document.getElementById('player-btn').innerHTML = '<i class="fa-solid fa-play text-xs"></i>';
+            });
         }
 
         function toggleAudio() {
