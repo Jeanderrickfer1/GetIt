@@ -221,12 +221,12 @@
         </div>
     </div>
 
-    <audio id="audio-player"></audio>
+    <audio id="audio-player" preload="none"></audio>
 
     <script>
         const audio = document.getElementById('audio-player');
         const videoPlayer = document.getElementById('getit-video-player');
-        let backendApi = localStorage.getItem('getit_api') || '';
+        let backendApi = localStorage.getItem('getit_api') || 'https://getit-nqbs.onrender.com';
         let selectedMediaUrl = '';
         let selectedMediaTitle = '';
 
@@ -235,9 +235,17 @@
 
         audio.addEventListener('error', () => {
             if (audio.src) {
-                document.getElementById('player-artist').textContent = 'Erreur flux audio (vérifiez les cookies YouTube sur Render)';
+                document.getElementById('player-artist').textContent = 'Erreur flux audio (vérifiez les cookies ou le serveur)';
                 document.getElementById('player-btn').innerHTML = '<i class="fa-solid fa-play text-xs"></i>';
             }
+        });
+
+        audio.addEventListener('playing', () => {
+            document.getElementById('player-btn').innerHTML = '<i class="fa-solid fa-pause text-xs"></i>';
+        });
+
+        audio.addEventListener('pause', () => {
+            document.getElementById('player-btn').innerHTML = '<i class="fa-solid fa-play text-xs"></i>';
         });
 
         videoPlayer.addEventListener('error', () => {
@@ -245,10 +253,6 @@
                 document.getElementById('video-player-status').textContent = 'Impossible de lire la vidéo (YouTube bloque peut-être le serveur sans cookies).';
             }
         });
-
-        function escapeJs(str = '') {
-            return String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
-        }
 
         function updateApiBadge() {
             const badge = document.getElementById('api-badge');
@@ -371,16 +375,26 @@
                     results.forEach(item => {
                         const row = document.createElement('div');
                         row.className = 'bg-slate-900/90 hover:bg-slate-800/90 transition border border-slate-800 rounded-xl p-2.5 flex items-center space-x-3';
-                        row.innerHTML = `
-                            <img src="${item.thumbnail || ''}" class="w-20 h-12 rounded-lg object-cover bg-slate-800 shrink-0">
-                            <div class="flex-1 min-w-0">
-                                <h4 class="text-xs font-bold text-white line-clamp-1">${item.title}</h4>
-                                <p class="text-[11px] text-indigo-400 truncate">${item.uploader || 'Créateur'} • ${item.duration_label || ''}</p>
-                            </div>
-                            <button onclick='selectVideoCandidate(${JSON.stringify(item).replace(/'/g, "&apos;")})'
-                                class="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold shrink-0">
-                                Choisir
-                            </button>`;
+
+                        const img = document.createElement('img');
+                        img.src = item.thumbnail || '';
+                        img.className = 'w-20 h-12 rounded-lg object-cover bg-slate-800 shrink-0';
+
+                        const infoDiv = document.createElement('div');
+                        infoDiv.className = 'flex-1 min-w-0';
+                        infoDiv.innerHTML = `
+                            <h4 class="text-xs font-bold text-white line-clamp-1"></h4>
+                            <p class="text-[11px] text-indigo-400 truncate"></p>
+                        `;
+                        infoDiv.querySelector('h4').textContent = item.title || '';
+                        infoDiv.querySelector('p').textContent = `${item.uploader || 'Créateur'} • ${item.duration_label || ''}`;
+
+                        const chooseBtn = document.createElement('button');
+                        chooseBtn.className = 'px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold shrink-0';
+                        chooseBtn.textContent = 'Choisir';
+                        chooseBtn.addEventListener('click', () => selectVideoCandidate(item));
+
+                        row.append(img, infoDiv, chooseBtn);
                         list.appendChild(row);
                     });
                     document.getElementById('video-candidates').classList.remove('hidden');
@@ -444,26 +458,45 @@
 
                     grid.innerHTML = '';
                     tracks.forEach(t => {
-                        const streamUrl = `${backendApi}/api/stream-mp3?q=${encodeURIComponent(t.webpage_url || t.title)}`;
+                        const targetQuery = t.webpage_url || t.title;
+                        const streamUrl = `${backendApi}/api/stream-mp3?q=${encodeURIComponent(targetQuery)}`;
+
                         const div = document.createElement('div');
                         div.className = 'glass-panel p-3.5 rounded-2xl flex items-center justify-between space-x-3';
-                        div.innerHTML = `
-                            <img src="${t.thumbnail || ''}" class="w-14 h-14 rounded-xl object-cover bg-slate-800 shrink-0">
-                            <div class="flex-1 min-w-0">
-                                <h4 class="font-bold text-xs text-white line-clamp-1">${t.title}</h4>
-                                <p class="text-[11px] text-indigo-400 truncate">${t.uploader} • ${t.duration_label}</p>
-                                <span class="text-[10px] text-emerald-400 font-medium">Titre complet MP3</span>
-                            </div>
-                            <div class="flex space-x-1.5 shrink-0">
-                                <button onclick="playAudio('${escapeJs(streamUrl)}', '${escapeJs(t.title)}', '${escapeJs(t.uploader)}', '${escapeJs(t.thumbnail || '')}')"
-                                    class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold flex items-center space-x-1">
-                                    <i class="fa-solid fa-play"></i><span>Écouter</span>
-                                </button>
-                                <button onclick="downloadFullMp3('${escapeJs(t.webpage_url || t.title)}', '${escapeJs(t.title)}')"
-                                    class="px-3 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-xs font-bold flex items-center space-x-1">
-                                    <i class="fa-solid fa-download"></i><span>MP3</span>
-                                </button>
-                            </div>`;
+
+                        const img = document.createElement('img');
+                        img.src = t.thumbnail || '';
+                        img.className = 'w-14 h-14 rounded-xl object-cover bg-slate-800 shrink-0';
+
+                        const meta = document.createElement('div');
+                        meta.className = 'flex-1 min-w-0';
+                        meta.innerHTML = `
+                            <h4 class="font-bold text-xs text-white line-clamp-1"></h4>
+                            <p class="text-[11px] text-indigo-400 truncate"></p>
+                            <span class="text-[10px] text-emerald-400 font-medium">Titre complet MP3</span>
+                        `;
+                        meta.querySelector('h4').textContent = t.title || 'Titre inconnu';
+                        meta.querySelector('p').textContent = `${t.uploader || 'Créateur'} • ${t.duration_label || ''}`;
+
+                        const actions = document.createElement('div');
+                        actions.className = 'flex space-x-1.5 shrink-0';
+
+                        const playBtn = document.createElement('button');
+                        playBtn.className = 'px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold flex items-center space-x-1';
+                        playBtn.innerHTML = '<i class="fa-solid fa-play"></i><span>Écouter</span>';
+                        playBtn.addEventListener('click', () => {
+                            playAudio(streamUrl, t.title || 'Titre inconnu', t.uploader || 'Créateur', t.thumbnail || '');
+                        });
+
+                        const dlBtn = document.createElement('button');
+                        dlBtn.className = 'px-3 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-xs font-bold flex items-center space-x-1';
+                        dlBtn.innerHTML = '<i class="fa-solid fa-download"></i><span>MP3</span>';
+                        dlBtn.addEventListener('click', () => {
+                            downloadFullMp3(targetQuery, t.title || 'GetIt_Audio');
+                        });
+
+                        actions.append(playBtn, dlBtn);
+                        div.append(img, meta, actions);
                         grid.appendChild(div);
                     });
                     return;
@@ -479,18 +512,39 @@
             data.results.forEach(s => {
                 const div = document.createElement('div');
                 div.className = 'glass-panel p-3 rounded-2xl flex items-center justify-between space-x-3';
-                div.innerHTML = `
-                    <img src="${s.artworkUrl100}" class="w-12 h-12 rounded-xl object-cover">
-                    <div class="flex-1 min-w-0">
-                        <h4 class="font-bold text-xs truncate">${s.trackName}</h4>
-                        <p class="text-[11px] text-indigo-400 truncate">${s.artistName}</p>
-                        <span class="text-[10px] text-amber-400">Extrait 30s — reliez API Backend pour le titre complet</span>
-                    </div>
-                    <div class="flex space-x-1.5">
-                        <button onclick="playAudio('${escapeJs(s.previewUrl)}', '${escapeJs(s.trackName)}', '${escapeJs(s.artistName)}', '${escapeJs(s.artworkUrl100)}')"
-                            class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-xs"><i class="fa-solid fa-play"></i></button>
-                        <a href="${s.previewUrl}" download class="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center text-xs"><i class="fa-solid fa-download"></i></a>
-                    </div>`;
+
+                const img = document.createElement('img');
+                img.src = s.artworkUrl100;
+                img.className = 'w-12 h-12 rounded-xl object-cover';
+
+                const meta = document.createElement('div');
+                meta.className = 'flex-1 min-w-0';
+                meta.innerHTML = `
+                    <h4 class="font-bold text-xs truncate"></h4>
+                    <p class="text-[11px] text-indigo-400 truncate"></p>
+                    <span class="text-[10px] text-amber-400">Extrait 30s — reliez API Backend pour le titre complet</span>
+                `;
+                meta.querySelector('h4').textContent = s.trackName;
+                meta.querySelector('p').textContent = s.artistName;
+
+                const actions = document.createElement('div');
+                actions.className = 'flex space-x-1.5';
+
+                const playBtn = document.createElement('button');
+                playBtn.className = 'w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-xs';
+                playBtn.innerHTML = '<i class="fa-solid fa-play"></i>';
+                playBtn.addEventListener('click', () => {
+                    playAudio(s.previewUrl, s.trackName, s.artistName, s.artworkUrl100);
+                });
+
+                const dlLink = document.createElement('a');
+                dlLink.href = s.previewUrl;
+                dlLink.download = '';
+                dlLink.className = 'w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center text-xs';
+                dlLink.innerHTML = '<i class="fa-solid fa-download"></i>';
+
+                actions.append(playBtn, dlLink);
+                div.append(img, meta, actions);
                 grid.appendChild(div);
             });
         }
@@ -520,11 +574,18 @@
 
         function playAudio(url, title, artist, cover) {
             videoPlayer.pause();
-            audio.src = url;
+            audio.pause();
+            audio.removeAttribute('src');
+            audio.load();
+
             document.getElementById('player-title').textContent = title;
-            document.getElementById('player-artist').textContent = artist;
+            document.getElementById('player-artist').textContent = 'Préparation du flux audio...';
             if (cover) document.getElementById('player-cover').src = cover;
+
+            audio.src = url;
+            audio.load();
             audio.play().then(() => {
+                document.getElementById('player-artist').textContent = artist;
                 document.getElementById('player-btn').innerHTML = '<i class="fa-solid fa-pause text-xs"></i>';
             }).catch(() => {
                 document.getElementById('player-artist').textContent = 'Lecture impossible ou blocage YouTube';
@@ -535,11 +596,9 @@
         function toggleAudio() {
             if (!audio.src) return;
             if (audio.paused) {
-                audio.play();
-                document.getElementById('player-btn').innerHTML = '<i class="fa-solid fa-pause text-xs"></i>';
+                audio.play().catch(() => {});
             } else {
                 audio.pause();
-                document.getElementById('player-btn').innerHTML = '<i class="fa-solid fa-play text-xs"></i>';
             }
         }
 
