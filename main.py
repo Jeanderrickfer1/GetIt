@@ -1,3 +1,4 @@
+import base64
 import os
 import re
 import tempfile
@@ -8,7 +9,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 import yt_dlp
 
-app = FastAPI(title="GetIt yt-dlp API", version="2.0.1")
+app = FastAPI(title="GetIt yt-dlp API", version="2.1.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -18,7 +19,35 @@ app.add_middleware(
 )
 
 URL_REGEX = re.compile(r"^https?://", re.IGNORECASE)
-COOKIES_FILE = os.environ.get("YTDLP_COOKIES_FILE", "").strip()
+
+
+def resolve_cookies_file() -> str:
+    env_path = os.environ.get("YTDLP_COOKIES_FILE", "").strip()
+    if env_path and os.path.isfile(env_path):
+        return env_path
+
+    cookies_b64 = os.environ.get("YTDLP_COOKIES_B64", "").strip()
+    cookies_text = os.environ.get("YTDLP_COOKIES_TEXT", "").strip()
+
+    content = ""
+    if cookies_b64:
+        try:
+            content = base64.b64decode(cookies_b64).decode("utf-8", errors="ignore")
+        except Exception:
+            content = ""
+    elif cookies_text:
+        content = cookies_text
+
+    if content.strip():
+        target_path = os.path.join(tempfile.gettempdir(), "getit_youtube_cookies.txt")
+        with open(target_path, "w", encoding="utf-8") as f:
+            f.write(content)
+        return target_path
+
+    return ""
+
+
+COOKIES_FILE = resolve_cookies_file()
 
 
 class MediaQueryReq(BaseModel):
@@ -43,7 +72,7 @@ def base_yt_opts() -> dict:
         "noplaylist": True,
         "extractor_args": {
             "youtube": {
-                "player_client": ["android", "ios", "web"],
+                "player_client": ["web_safari", "mweb", "android", "web"],
             }
         },
     }
@@ -76,7 +105,6 @@ def relevance_score(query: str, title: str, uploader: str, duration: Optional[in
         elif tok in haystack:
             score += 7.0
 
-    # Pénaliser légèrement les mix/compilations très longs en recherche musicale
     if music_mode and duration:
         if duration > 900:
             score -= 25.0
@@ -123,6 +151,7 @@ def search_entries(query: str, limit: int = 6, music_mode: bool = False) -> List
     opts.update({
         "extract_flat": True,
         "skip_download": True,
+        "ignoreerrors": True,
     })
 
     try:
@@ -134,7 +163,7 @@ def search_entries(query: str, limit: int = 6, music_mode: bool = False) -> List
 
             items = []
             for e in raw_entries:
-                if not e:
+                if not e or not e.get("title"):
                     continue
                 vid_id = e.get("id")
                 url = e.get("webpage_url") or e.get("url") or (f"https://www.youtube.com/watch?v={vid_id}" if vid_id else "")
@@ -180,7 +209,11 @@ def build_ydl_opts(quality: str, out_tmpl: str) -> dict:
 
 @app.get("/health")
 def health_check():
-    return {"status": "ok", "service": "GetIt yt-dlp API"}
+    return {
+        "status": "ok",
+        "service": "GetIt yt-dlp API",
+        "cookies_loaded": bool(COOKIES_FILE and os.path.isfile(COOKIES_FILE)),
+    }
 
 
 @app.post("/api/info")
@@ -209,7 +242,7 @@ def media_info(req: MediaQueryReq):
 
     results = search_entries(raw, limit=req.limit, music_mode=False)
     if not results:
-        raise HTTPException(status_code=404, detail="Aucune vidéo correspondante trouvée.")
+        raise HTTPException(status_code=404, detail="Aucune vidéo correspondante trouvée (YouTube bloque peut-être l'IP du serveur sans cookies).")
     top = results[0]
     return {
         "mode": "search",
