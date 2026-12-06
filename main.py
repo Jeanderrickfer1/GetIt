@@ -1,6 +1,7 @@
 import base64
 import os
 import re
+import shutil
 import tempfile
 from typing import List, Optional
 from fastapi import FastAPI, HTTPException, Query
@@ -9,7 +10,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 import yt_dlp
 
-app = FastAPI(title="GetIt yt-dlp API", version="2.3.2")
+app = FastAPI(title="GetIt yt-dlp API", version="2.3.3")
 
 app.add_middleware(
     CORSMiddleware,
@@ -105,22 +106,18 @@ def run_with_multi_fallback(url: str, opts: dict, download: bool, quality: Optio
     has_cookiefile = bool(opts.get("cookiefile"))
     strategies = []
 
-    # 1. Essai standard (avec ou sans cookies selon opts)
     strategies.append((dict(opts), None))
 
-    # 2. Essai avec clients alternatifs
     opts_clients = dict(opts)
     opts_clients["extractor_args"] = {"youtube": {"player_client": ["web", "mweb", "android"]}}
     strategies.append((opts_clients, None))
 
-    # 3. Essai avec format de repli encore plus souple si download=True
     if download and quality:
         opts_fmt = dict(opts)
         opts_fmt.pop("extractor_args", None)
         opts_fmt["format"] = fallback_format_for_quality(quality)
         strategies.append((opts_fmt, None))
 
-    # 4. Essai sans cookies (utile si les cookies bloquent certains formats ou IP)
     if has_cookiefile:
         opts_nocookie = dict(opts)
         opts_nocookie.pop("cookiefile", None)
@@ -241,19 +238,18 @@ def search_entries(query: str, limit: int = 6, music_mode: bool = False) -> List
         raise HTTPException(status_code=500, detail=f"Erreur serveur : {exc}")
 
 
-def build_ydl_opts(quality: str, out_tmpl: str) -> dict:
+def build_ydl_opts(quality: str, out_tmpl: str, convert_mp3: bool = True) -> dict:
     opts = base_yt_opts(use_cookies=True)
     opts["outtmpl"] = out_tmpl
 
     if quality == "mp3":
-        opts.update({
-            "format": "bestaudio/best",
-            "postprocessors": [{
+        opts["format"] = "bestaudio/best"
+        if convert_mp3:
+            opts["postprocessors"] = [{
                 "key": "FFmpegExtractAudio",
                 "preferredcodec": "mp3",
-                "preferredquality": "192",
-            }],
-        })
+                "preferredquality": "128",
+            }]
     elif quality == "720p":
         opts.update({
             "format": "best[height<=720]/bestvideo[height<=720]+bestaudio/best",
@@ -265,6 +261,27 @@ def build_ydl_opts(quality: str, out_tmpl: str) -> dict:
             "merge_output_format": "mp4",
         })
     return opts
+
+
+def _pick_audio_file(tmp_dir: str):
+    if not os.path.isdir(tmp_dir):
+        return None, "audio/mpeg"
+    files = [os.path.join(tmp_dir, f) for f in os.listdir(tmp_dir) if os.path.isfile(os.path.join(tmp_dir, f))]
+    mp3s = [p for p in files if p.lower().endswith(".mp3")]
+    if mp3s:
+        return mp3s[0], "audio/mpeg"
+    raws = [p for p in files if p.lower().endswith((".m4a", ".webm", ".opus", ".ogg", ".aac"))]
+    if raws:
+        ext = os.path.splitext(raws[0])[1].lower()
+        mime = {
+            ".m4a": "audio/mp4",
+            ".aac": "audio/aac",
+            ".webm": "audio/webm",
+            ".opus": "audio/ogg",
+            ".ogg": "audio/ogg",
+        }.get(ext, "audio/mpeg")
+        return raws[0], mime
+    return None, "audio/mpeg"
 
 
 @app.get("/health")
@@ -326,24 +343,34 @@ def download_media(req: DownloadReq):
         target_url = matches[0]["webpage_url"]
 
     tmp_dir = tempfile.mkdtemp(prefix="getit_")
-    out_tmpl = os.path.join(tmp_dir, "%(title).65s.%(ext)s")
-    opts = build_ydl_opts(req.quality, out_tmpl)
+    out_tmpl = os.path.join(tmp_dir, "media.%(ext)s")
+    opts = build_ydl_opts(req.quality, out_tmpl, convert_mp3=(req.quality == "mp3"))
 
     try:
         ydl, info = run_with_multi_fallback(target_url, opts, download=True, quality=req.quality)
-        filepath = ydl.prepare_filename(info)
         if req.quality == "mp3":
-            filepath = os.path.splitext(filepath)[0] + ".mp3"
-        if not os.path.exists(filepath):
+            filepath, _ = _pick_audio_file(tmp_dir)
+            safe_name = re.sub(r'[\\/*?:"<>|]+', "_", (req.title or info.get("title") or "audio"))[:65] + ".mp3"
+        else:
+            filepath = ydl.prepare_filename(info)
+            if not os.path.exists(filepath):
+                mp4_fallback = os.path.join(tmp_dir, "media.mp4")
+                filepath = mp4_fallback if os.path.exists(mp4_fallback) else filepath
+            safe_name = os.path.basename(filepath)
+
+        if not filepath or not os.path.exists(filepath):
+            shutil.rmtree(tmp_dir, ignore_errors=True)
             raise HTTPException(status_code=500, detail="Fichier généré introuvable.")
+
         return FileResponse(
             path=filepath,
-            filename=os.path.basename(filepath),
+            filename=safe_name,
             media_type="application/octet-stream",
         )
     except HTTPException:
         raise
     except Exception as exc:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
         raise HTTPException(status_code=400, detail=f"Échec du téléchargement : {exc}")
 
 
@@ -358,7 +385,7 @@ def stream_video(q: str = Query(..., min_length=1)):
 
     tmp_dir = tempfile.mkdtemp(prefix="getit_vstream_")
     out_tmpl = os.path.join(tmp_dir, "video.%(ext)s")
-    opts = build_ydl_opts("720p", out_tmpl)
+    opts = build_ydl_opts("720p", out_tmpl, convert_mp3=False)
 
     try:
         ydl, info = run_with_multi_fallback(target, opts, download=True, quality="720p")
@@ -367,17 +394,22 @@ def stream_video(q: str = Query(..., min_length=1)):
             mp4_fallback = os.path.join(tmp_dir, "video.mp4")
             filepath = mp4_fallback if os.path.exists(mp4_fallback) else filepath
         if not os.path.exists(filepath):
+            shutil.rmtree(tmp_dir, ignore_errors=True)
             raise HTTPException(status_code=500, detail="Flux vidéo indisponible.")
 
         def iter_video():
-            with open(filepath, "rb") as f:
-                while chunk := f.read(65536):
-                    yield chunk
+            try:
+                with open(filepath, "rb") as f:
+                    while chunk := f.read(65536):
+                        yield chunk
+            finally:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
 
         return StreamingResponse(iter_video(), media_type="video/mp4")
     except HTTPException:
         raise
     except Exception as exc:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
         raise HTTPException(status_code=400, detail=f"Erreur lecture vidéo : {exc}")
 
 
@@ -398,45 +430,29 @@ def stream_mp3(q: str = Query(..., min_length=1)):
 
     tmp_dir = tempfile.mkdtemp(prefix="getit_stream_")
     out_tmpl = os.path.join(tmp_dir, "audio.%(ext)s")
-    opts = build_ydl_opts("mp3", out_tmpl)
+    # Pas de ré-encodage MP3 lourd sur le flux : envoi direct du flux audio natif lisible par le navigateur
+    opts = build_ydl_opts("mp3", out_tmpl, convert_mp3=False)
 
     try:
         run_with_multi_fallback(target, opts, download=True, quality="mp3")
-
-        files = os.listdir(tmp_dir)
-        mp3_candidates = [os.path.join(tmp_dir, f) for f in files if f.lower().endswith(".mp3")]
-        media_path = mp3_candidates[0] if mp3_candidates else None
-        media_type = "audio/mpeg"
-
-        if not media_path:
-            raw_candidates = [
-                os.path.join(tmp_dir, f)
-                for f in files
-                if f.lower().endswith((".m4a", ".webm", ".opus", ".ogg", ".aac"))
-            ]
-            if raw_candidates:
-                media_path = raw_candidates[0]
-                ext = os.path.splitext(media_path)[1].lower()
-                media_type = {
-                    ".m4a": "audio/mp4",
-                    ".aac": "audio/aac",
-                    ".webm": "audio/webm",
-                    ".opus": "audio/ogg",
-                    ".ogg": "audio/ogg",
-                }.get(ext, "audio/mpeg")
-
+        media_path, media_type = _pick_audio_file(tmp_dir)
         if not media_path or not os.path.exists(media_path):
+            shutil.rmtree(tmp_dir, ignore_errors=True)
             raise HTTPException(status_code=500, detail="Flux audio indisponible.")
 
         def iter_audio():
-            with open(media_path, "rb") as f:
-                while chunk := f.read(65536):
-                    yield chunk
+            try:
+                with open(media_path, "rb") as f:
+                    while chunk := f.read(65536):
+                        yield chunk
+            finally:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
 
         return StreamingResponse(iter_audio(), media_type=media_type)
     except HTTPException:
         raise
     except Exception as exc:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
         raise HTTPException(status_code=400, detail=f"Erreur lecture audio : {exc}")
 
 
@@ -450,20 +466,25 @@ def download_mp3(req: MediaQueryReq):
         target = matches[0]["webpage_url"]
 
     tmp_dir = tempfile.mkdtemp(prefix="getit_mp3_")
-    out_tmpl = os.path.join(tmp_dir, "%(title).65s.%(ext)s")
-    opts = build_ydl_opts("mp3", out_tmpl)
+    out_tmpl = os.path.join(tmp_dir, "track.%(ext)s")
+    opts = build_ydl_opts("mp3", out_tmpl, convert_mp3=True)
 
     try:
-        ydl, info = run_with_multi_fallback(target, opts, download=True, quality="mp3")
-        mp3_path = os.path.splitext(ydl.prepare_filename(info))[0] + ".mp3"
-        if not os.path.exists(mp3_path):
+        _, info = run_with_multi_fallback(target, opts, download=True, quality="mp3")
+        mp3_path, _ = _pick_audio_file(tmp_dir)
+        if not mp3_path or not os.path.exists(mp3_path):
+            shutil.rmtree(tmp_dir, ignore_errors=True)
             raise HTTPException(status_code=500, detail="Fichier MP3 introuvable.")
+
+        ext = os.path.splitext(mp3_path)[1] or ".mp3"
+        title_clean = re.sub(r'[\\/*?:"<>|]+', "_", (info.get("title") or req.query or "audio")).strip()[:65]
         return FileResponse(
             path=mp3_path,
-            filename=os.path.basename(mp3_path),
-            media_type="audio/mpeg",
+            filename=f"{title_clean}{ext}",
+            media_type="audio/mpeg" if ext.lower() == ".mp3" else "application/octet-stream",
         )
     except HTTPException:
         raise
     except Exception as exc:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
         raise HTTPException(status_code=400, detail=f"Échec téléchargement MP3 : {exc}")
