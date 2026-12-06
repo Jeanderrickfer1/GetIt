@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 import yt_dlp
 
-app = FastAPI(title="GetIt yt-dlp API", version="2.0.0")
+app = FastAPI(title="GetIt yt-dlp API", version="2.0.1")
 
 app.add_middleware(
     CORSMiddleware,
@@ -18,6 +18,7 @@ app.add_middleware(
 )
 
 URL_REGEX = re.compile(r"^https?://", re.IGNORECASE)
+COOKIES_FILE = os.environ.get("YTDLP_COOKIES_FILE", "").strip()
 
 
 class MediaQueryReq(BaseModel):
@@ -33,6 +34,22 @@ class DownloadReq(BaseModel):
 
 def is_url(value: str) -> bool:
     return bool(URL_REGEX.match(value.strip()))
+
+
+def base_yt_opts() -> dict:
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "extractor_args": {
+            "youtube": {
+                "player_client": ["android", "ios", "web"],
+            }
+        },
+    }
+    if COOKIES_FILE and os.path.isfile(COOKIES_FILE):
+        opts["cookiefile"] = COOKIES_FILE
+    return opts
 
 
 def format_duration(seconds: Optional[int]) -> str:
@@ -102,13 +119,11 @@ def search_entries(query: str, limit: int = 6, music_mode: bool = False) -> List
     search_query = f"{clean_q} official audio" if music_mode else clean_q
     target = f"ytsearch{safe_limit}:{search_query}"
 
-    opts = {
-        "quiet": True,
-        "no_warnings": True,
-        "noplaylist": True,
-        "extract_flat": False,
+    opts = base_yt_opts()
+    opts.update({
+        "extract_flat": True,
         "skip_download": True,
-    }
+    })
 
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
@@ -117,11 +132,18 @@ def search_entries(query: str, limit: int = 6, music_mode: bool = False) -> List
             if not raw_entries:
                 return []
 
-            items = [
-                serialize_entry(e, query=clean_q, music_mode=music_mode)
-                for e in raw_entries
-                if e and (e.get("webpage_url") or e.get("url"))
-            ]
+            items = []
+            for e in raw_entries:
+                if not e:
+                    continue
+                vid_id = e.get("id")
+                url = e.get("webpage_url") or e.get("url") or (f"https://www.youtube.com/watch?v={vid_id}" if vid_id else "")
+                if not url:
+                    continue
+                entry_copy = dict(e)
+                entry_copy["webpage_url"] = url
+                items.append(serialize_entry(entry_copy, query=clean_q, music_mode=music_mode))
+
             items.sort(key=lambda x: x["relevance"], reverse=True)
             return items
     except yt_dlp.utils.DownloadError as exc:
@@ -131,12 +153,9 @@ def search_entries(query: str, limit: int = 6, music_mode: bool = False) -> List
 
 
 def build_ydl_opts(quality: str, out_tmpl: str) -> dict:
-    opts = {
-        "outtmpl": out_tmpl,
-        "noplaylist": True,
-        "quiet": True,
-        "no_warnings": True,
-    }
+    opts = base_yt_opts()
+    opts["outtmpl"] = out_tmpl
+
     if quality == "mp3":
         opts.update({
             "format": "bestaudio/best",
@@ -171,7 +190,7 @@ def media_info(req: MediaQueryReq):
         raise HTTPException(status_code=400, detail="Collez un lien ou saisissez un titre de vidéo.")
 
     if is_url(raw):
-        opts = {"quiet": True, "no_warnings": True, "noplaylist": True}
+        opts = base_yt_opts()
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 data = ydl.extract_info(raw, download=False)
