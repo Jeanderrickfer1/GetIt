@@ -1,12 +1,14 @@
 import os
+import re
 import tempfile
-from fastapi import FastAPI, HTTPException
+from typing import List, Optional
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
-from pydantic import BaseModel, HttpUrl
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel
 import yt_dlp
 
-app = FastAPI(title="GetIt yt-dlp API")
+app = FastAPI(title="GetIt yt-dlp API", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -15,50 +17,287 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
-class VideoReq(BaseModel):
-    url: HttpUrl
-    quality: str = "1080p"
+URL_REGEX = re.compile(r"^https?://", re.IGNORECASE)
 
 
-def get_opts(quality: str, out_tmpl: str) -> dict:
-    opts = {"outtmpl": out_tmpl, "noplaylist": True, "quiet": True, "no_warnings": True}
+class MediaQueryReq(BaseModel):
+    query: str
+    limit: int = 6
+
+
+class DownloadReq(BaseModel):
+    url: str
+    quality: str = "1080p"  # "1080p", "720p", "mp3"
+    title: Optional[str] = None
+
+
+def is_url(value: str) -> bool:
+    return bool(URL_REGEX.match(value.strip()))
+
+
+def format_duration(seconds: Optional[int]) -> str:
+    if not seconds or seconds <= 0:
+        return "Live / Inconnu"
+    mins, secs = divmod(int(seconds), 60)
+    hours, mins = divmod(mins, 60)
+    if hours > 0:
+        return f"{hours}:{mins:02d}:{secs:02d}"
+    return f"{mins}:{secs:02d}"
+
+
+def relevance_score(query: str, title: str, uploader: str, duration: Optional[int], music_mode: bool = False) -> float:
+    q_tokens = [t for t in re.findall(r"\w+", query.lower()) if len(t) > 1]
+    haystack = f"{title} {uploader}".lower()
+    title_low = title.lower()
+
+    score = 0.0
+    if query.lower().strip() in title_low:
+        score += 35.0
+    for tok in q_tokens:
+        if tok in title_low:
+            score += 14.0
+        elif tok in haystack:
+            score += 7.0
+
+    # Pénaliser légèrement les mix/compilations très longs en recherche musicale
+    if music_mode and duration:
+        if duration > 900:
+            score -= 25.0
+        elif 60 <= duration <= 540:
+            score += 10.0
+
+    return round(score, 1)
+
+
+def serialize_entry(entry: dict, query: str = "", music_mode: bool = False) -> dict:
+    title = entry.get("title") or query or "Média GetIt"
+    uploader = entry.get("uploader") or entry.get("channel") or "Créateur inconnu"
+    duration = entry.get("duration")
+    webpage_url = entry.get("webpage_url") or entry.get("url") or ""
+
+    thumbnails = entry.get("thumbnails") or []
+    thumb = entry.get("thumbnail") or ""
+    if not thumb and thumbnails:
+        thumb = thumbnails[-1].get("url", "")
+
+    return {
+        "id": entry.get("id") or webpage_url,
+        "title": title,
+        "uploader": uploader,
+        "duration": duration,
+        "duration_label": format_duration(duration),
+        "thumbnail": thumb,
+        "webpage_url": webpage_url,
+        "extractor": entry.get("extractor_key") or "Web",
+        "relevance": relevance_score(query, title, uploader, duration, music_mode=music_mode) if query else 100.0,
+    }
+
+
+def search_entries(query: str, limit: int = 6, music_mode: bool = False) -> List[dict]:
+    clean_q = query.strip()
+    if not clean_q:
+        raise HTTPException(status_code=400, detail="Veuillez entrer un lien ou un mot-clé.")
+
+    safe_limit = max(1, min(int(limit), 12))
+    search_query = f"{clean_q} official audio" if music_mode else clean_q
+    target = f"ytsearch{safe_limit}:{search_query}"
+
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "extract_flat": False,
+        "skip_download": True,
+    }
+
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(target, download=False)
+            raw_entries = info.get("entries") if isinstance(info, dict) else None
+            if not raw_entries:
+                return []
+
+            items = [
+                serialize_entry(e, query=clean_q, music_mode=music_mode)
+                for e in raw_entries
+                if e and (e.get("webpage_url") or e.get("url"))
+            ]
+            items.sort(key=lambda x: x["relevance"], reverse=True)
+            return items
+    except yt_dlp.utils.DownloadError as exc:
+        raise HTTPException(status_code=400, detail=f"Recherche impossible : {exc}")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erreur serveur : {exc}")
+
+
+def build_ydl_opts(quality: str, out_tmpl: str) -> dict:
+    opts = {
+        "outtmpl": out_tmpl,
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+    }
     if quality == "mp3":
         opts.update({
             "format": "bestaudio/best",
-            "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "320"}],
+            "postprocessors": [{
+                "key": "FFmpegExtractAudio",
+                "preferredcodec": "mp3",
+                "preferredquality": "320",
+            }],
         })
     elif quality == "720p":
-        opts.update({"format": "bv*[height<=720]+ba/b[height<=720]/b", "merge_output_format": "mp4"})
+        opts.update({
+            "format": "bv*[height<=720]+ba/b[height<=720]/b",
+            "merge_output_format": "mp4",
+        })
     else:
-        opts.update({"format": "bv*[height<=1080]+ba/b[height<=1080]/b", "merge_output_format": "mp4"})
+        opts.update({
+            "format": "bv*[height<=1080]+ba/b[height<=1080]/b",
+            "merge_output_format": "mp4",
+        })
     return opts
 
 
+@app.get("/health")
+def health_check():
+    return {"status": "ok", "service": "GetIt yt-dlp API"}
+
+
 @app.post("/api/info")
-def info(req: VideoReq):
-    try:
-        with yt_dlp.YoutubeDL({"quiet": True, "noplaylist": True}) as ydl:
-            data = ydl.extract_info(str(req.url), download=False)
-            return {
-                "title": data.get("title"),
-                "thumbnail": data.get("thumbnail"),
-                "extractor": data.get("extractor_key"),
-            }
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+def media_info(req: MediaQueryReq):
+    raw = req.query.strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Collez un lien ou saisissez un titre de vidéo.")
+
+    if is_url(raw):
+        opts = {"quiet": True, "no_warnings": True, "noplaylist": True}
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                data = ydl.extract_info(raw, download=False)
+                item = serialize_entry(data, query=raw, music_mode=False)
+                return {
+                    "mode": "url",
+                    "title": item["title"],
+                    "thumbnail": item["thumbnail"],
+                    "extractor": item["extractor"],
+                    "duration_label": item["duration_label"],
+                    "webpage_url": item["webpage_url"],
+                    "results": [item],
+                }
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Extraction impossible : {exc}")
+
+    results = search_entries(raw, limit=req.limit, music_mode=False)
+    if not results:
+        raise HTTPException(status_code=404, detail="Aucune vidéo correspondante trouvée.")
+    top = results[0]
+    return {
+        "mode": "search",
+        "title": top["title"],
+        "thumbnail": top["thumbnail"],
+        "extractor": top["extractor"],
+        "duration_label": top["duration_label"],
+        "webpage_url": top["webpage_url"],
+        "results": results,
+    }
 
 
 @app.post("/api/download")
-def download(req: VideoReq):
-    tmp = tempfile.mkdtemp(prefix="getit_")
-    out_tmpl = os.path.join(tmp, "%(title).60s.%(ext)s")
+def download_media(req: DownloadReq):
+    target_url = req.url.strip()
+    if not is_url(target_url):
+        matches = search_entries(target_url, limit=1, music_mode=(req.quality == "mp3"))
+        if not matches:
+            raise HTTPException(status_code=404, detail="Média introuvable.")
+        target_url = matches[0]["webpage_url"]
+
+    tmp_dir = tempfile.mkdtemp(prefix="getit_")
+    out_tmpl = os.path.join(tmp_dir, "%(title).65s.%(ext)s")
+    opts = build_ydl_opts(req.quality, out_tmpl)
+
     try:
-        with yt_dlp.YoutubeDL(get_opts(req.quality, out_tmpl)) as ydl:
-            data = ydl.extract_info(str(req.url), download=True)
-            path = ydl.prepare_filename(data)
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(target_url, download=True)
+            filepath = ydl.prepare_filename(info)
             if req.quality == "mp3":
-                path = os.path.splitext(path)[0] + ".mp3"
-            return FileResponse(path=path, filename=os.path.basename(path), media_type="application/octet-stream")
+                filepath = os.path.splitext(filepath)[0] + ".mp3"
+            if not os.path.exists(filepath):
+                raise HTTPException(status_code=500, detail="Fichier généré introuvable.")
+            return FileResponse(
+                path=filepath,
+                filename=os.path.basename(filepath),
+                media_type="application/octet-stream",
+            )
+    except HTTPException:
+        raise
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=f"Échec du téléchargement : {exc}")
+
+
+@app.post("/api/search-music")
+def search_music(req: MediaQueryReq):
+    results = search_entries(req.query, limit=req.limit, music_mode=True)
+    return {"query": req.query.strip(), "results": results}
+
+
+@app.get("/api/stream-mp3")
+def stream_mp3(q: str = Query(..., min_length=1)):
+    target = q.strip() if is_url(q) else None
+    if not target:
+        matches = search_entries(q, limit=1, music_mode=True)
+        if not matches:
+            raise HTTPException(status_code=404, detail="Chanson introuvable.")
+        target = matches[0]["webpage_url"]
+
+    tmp_dir = tempfile.mkdtemp(prefix="getit_stream_")
+    out_tmpl = os.path.join(tmp_dir, "audio.%(ext)s")
+    opts = build_ydl_opts("mp3", out_tmpl)
+
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.extract_info(target, download=True)
+        mp3_path = os.path.join(tmp_dir, "audio.mp3")
+        if not os.path.exists(mp3_path):
+            raise HTTPException(status_code=500, detail="Flux MP3 indisponible.")
+
+        def iter_audio():
+            with open(mp3_path, "rb") as f:
+                while chunk := f.read(65536):
+                    yield chunk
+
+        return StreamingResponse(iter_audio(), media_type="audio/mpeg")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Erreur lecture audio : {exc}")
+
+
+@app.post("/api/download-mp3")
+def download_mp3(req: MediaQueryReq):
+    target = req.query.strip() if is_url(req.query) else None
+    if not target:
+        matches = search_entries(req.query, limit=1, music_mode=True)
+        if not matches:
+            raise HTTPException(status_code=404, detail="Chanson introuvable.")
+        target = matches[0]["webpage_url"]
+
+    tmp_dir = tempfile.mkdtemp(prefix="getit_mp3_")
+    out_tmpl = os.path.join(tmp_dir, "%(title).65s.%(ext)s")
+    opts = build_ydl_opts("mp3", out_tmpl)
+
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(target, download=True)
+            mp3_path = os.path.splitext(ydl.prepare_filename(info))[0] + ".mp3"
+            if not os.path.exists(mp3_path):
+                raise HTTPException(status_code=500, detail="Fichier MP3 introuvable.")
+            return FileResponse(
+                path=mp3_path,
+                filename=os.path.basename(mp3_path),
+                media_type="audio/mpeg",
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Échec téléchargement MP3 : {exc}")
