@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 import yt_dlp
 
-app = FastAPI(title="GetIt yt-dlp API", version="2.3.1")
+app = FastAPI(title="GetIt yt-dlp API", version="2.3.2")
 
 app.add_middleware(
     CORSMiddleware,
@@ -36,10 +36,28 @@ def is_url(value: str) -> bool:
     return bool(URL_REGEX.match(value.strip()))
 
 
+def _is_valid_netscape_cookies(content: str) -> bool:
+    cleaned = content.strip()
+    if not cleaned:
+        return False
+    has_header = "# Netscape HTTP Cookie File" in cleaned or "# HTTP Cookie File" in cleaned
+    has_tab_line = any(
+        not line.strip().startswith("#") and len(line.split("\t")) >= 7
+        for line in cleaned.splitlines()
+        if line.strip()
+    )
+    return has_header or has_tab_line
+
+
 def get_active_cookies_file() -> str:
     env_path = os.environ.get("YTDLP_COOKIES_FILE", "").strip()
     if env_path and os.path.isfile(env_path):
-        return env_path
+        try:
+            with open(env_path, "r", encoding="utf-8", errors="ignore") as f:
+                if _is_valid_netscape_cookies(f.read()):
+                    return env_path
+        except Exception:
+            pass
 
     cookies_b64 = os.environ.get("YTDLP_COOKIES_B64", "").strip()
     cookies_text = os.environ.get("YTDLP_COOKIES_TEXT", "").strip()
@@ -53,10 +71,10 @@ def get_active_cookies_file() -> str:
     elif cookies_text:
         content = cookies_text
 
-    if content.strip():
+    if _is_valid_netscape_cookies(content):
         target_path = os.path.join(tempfile.gettempdir(), "getit_youtube_cookies.txt")
         with open(target_path, "w", encoding="utf-8") as f:
-            f.write(content)
+            f.write(content.strip() + "\n")
         return target_path
 
     return ""
