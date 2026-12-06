@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 import yt_dlp
 
-app = FastAPI(title="GetIt yt-dlp API", version="2.2.3")
+app = FastAPI(title="GetIt yt-dlp API", version="2.3.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -62,41 +62,65 @@ def get_active_cookies_file() -> str:
     return ""
 
 
-def base_yt_opts(client_override: Optional[List[str]] = None) -> dict:
+def base_yt_opts(use_cookies: bool = True) -> dict:
     opts = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
     }
-    if client_override:
-        opts["extractor_args"] = {
-            "youtube": {
-                "player_client": client_override,
-            }
-        }
-    cookies_path = get_active_cookies_file()
-    if cookies_path and os.path.isfile(cookies_path):
-        opts["cookiefile"] = cookies_path
+    if use_cookies:
+        cookies_path = get_active_cookies_file()
+        if cookies_path and os.path.isfile(cookies_path):
+            opts["cookiefile"] = cookies_path
     return opts
 
 
-def extract_with_fallback(url: str, base_opts: dict, download: bool):
-    attempts = [
-        None,
-        ["android", "web"],
-        ["mweb", "web"],
-    ]
+def fallback_format_for_quality(quality: str) -> str:
+    if quality == "mp3":
+        return "bestaudio/best/worst"
+    if quality == "720p":
+        return "best[height<=720]/bestvideo[height<=720]+bestaudio/best/worst"
+    return "best[height<=1080]/bestvideo[height<=1080]+bestaudio/best/worst"
+
+
+def run_with_multi_fallback(url: str, opts: dict, download: bool, quality: Optional[str] = None):
+    has_cookiefile = bool(opts.get("cookiefile"))
+    strategies = []
+
+    # 1. Essai standard (avec ou sans cookies selon opts)
+    strategies.append((dict(opts), None))
+
+    # 2. Essai avec clients alternatifs
+    opts_clients = dict(opts)
+    opts_clients["extractor_args"] = {"youtube": {"player_client": ["web", "mweb", "android"]}}
+    strategies.append((opts_clients, None))
+
+    # 3. Essai avec format de repli encore plus souple si download=True
+    if download and quality:
+        opts_fmt = dict(opts)
+        opts_fmt.pop("extractor_args", None)
+        opts_fmt["format"] = fallback_format_for_quality(quality)
+        strategies.append((opts_fmt, None))
+
+    # 4. Essai sans cookies (utile si les cookies bloquent certains formats ou IP)
+    if has_cookiefile:
+        opts_nocookie = dict(opts)
+        opts_nocookie.pop("cookiefile", None)
+        opts_nocookie.pop("extractor_args", None)
+        if download and quality:
+            opts_nocookie["format"] = "bestaudio/best/worst" if quality == "mp3" else "best/worst"
+        strategies.append((opts_nocookie, None))
+
     last_exc = None
-    for clients in attempts:
-        opts = dict(base_opts)
-        if clients:
-            opts["extractor_args"] = {"youtube": {"player_client": clients}}
+    for candidate_opts, _ in strategies:
         try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
+            with yt_dlp.YoutubeDL(candidate_opts) as ydl:
                 info = ydl.extract_info(url, download=download)
                 return ydl, info
         except Exception as exc:
             last_exc = exc
+            continue
+
     raise last_exc
 
 
@@ -166,7 +190,7 @@ def search_entries(query: str, limit: int = 6, music_mode: bool = False) -> List
     search_query = f"{clean_q} official audio" if music_mode else clean_q
     target = f"ytsearch{safe_limit}:{search_query}"
 
-    opts = base_yt_opts()
+    opts = base_yt_opts(use_cookies=True)
     opts.update({
         "extract_flat": True,
         "skip_download": True,
@@ -174,7 +198,7 @@ def search_entries(query: str, limit: int = 6, music_mode: bool = False) -> List
     })
 
     try:
-        _, info = extract_with_fallback(target, opts, download=False)
+        _, info = run_with_multi_fallback(target, opts, download=False)
         raw_entries = info.get("entries") if isinstance(info, dict) else None
         if not raw_entries:
             return []
@@ -200,12 +224,12 @@ def search_entries(query: str, limit: int = 6, music_mode: bool = False) -> List
 
 
 def build_ydl_opts(quality: str, out_tmpl: str) -> dict:
-    opts = base_yt_opts()
+    opts = base_yt_opts(use_cookies=True)
     opts["outtmpl"] = out_tmpl
 
     if quality == "mp3":
         opts.update({
-            "format": "bestaudio/best/worst",
+            "format": "bestaudio/best",
             "postprocessors": [{
                 "key": "FFmpegExtractAudio",
                 "preferredcodec": "mp3",
@@ -214,12 +238,12 @@ def build_ydl_opts(quality: str, out_tmpl: str) -> dict:
         })
     elif quality == "720p":
         opts.update({
-            "format": "best[height<=720]/bv*[height<=720]+ba/best/bv*+ba/worst",
+            "format": "best[height<=720]/bestvideo[height<=720]+bestaudio/best",
             "merge_output_format": "mp4",
         })
     else:
         opts.update({
-            "format": "best[height<=1080]/bv*[height<=1080]+ba/best/bv*+ba/worst",
+            "format": "best[height<=1080]/bestvideo[height<=1080]+bestaudio/best",
             "merge_output_format": "mp4",
         })
     return opts
@@ -243,9 +267,9 @@ def media_info(req: MediaQueryReq):
         raise HTTPException(status_code=400, detail="Collez un lien ou saisissez un titre de vidéo.")
 
     if is_url(raw):
-        opts = base_yt_opts()
+        opts = base_yt_opts(use_cookies=True)
         try:
-            _, data = extract_with_fallback(raw, opts, download=False)
+            _, data = run_with_multi_fallback(raw, opts, download=False)
             item = serialize_entry(data, query=raw, music_mode=False)
             return {
                 "mode": "url",
@@ -288,7 +312,7 @@ def download_media(req: DownloadReq):
     opts = build_ydl_opts(req.quality, out_tmpl)
 
     try:
-        ydl, info = extract_with_fallback(target_url, opts, download=True)
+        ydl, info = run_with_multi_fallback(target_url, opts, download=True, quality=req.quality)
         filepath = ydl.prepare_filename(info)
         if req.quality == "mp3":
             filepath = os.path.splitext(filepath)[0] + ".mp3"
@@ -319,7 +343,7 @@ def stream_video(q: str = Query(..., min_length=1)):
     opts = build_ydl_opts("720p", out_tmpl)
 
     try:
-        ydl, info = extract_with_fallback(target, opts, download=True)
+        ydl, info = run_with_multi_fallback(target, opts, download=True, quality="720p")
         filepath = ydl.prepare_filename(info)
         if not os.path.exists(filepath):
             mp4_fallback = os.path.join(tmp_dir, "video.mp4")
@@ -359,7 +383,7 @@ def stream_mp3(q: str = Query(..., min_length=1)):
     opts = build_ydl_opts("mp3", out_tmpl)
 
     try:
-        extract_with_fallback(target, opts, download=True)
+        run_with_multi_fallback(target, opts, download=True, quality="mp3")
         mp3_path = os.path.join(tmp_dir, "audio.mp3")
         if not os.path.exists(mp3_path):
             raise HTTPException(status_code=500, detail="Flux MP3 indisponible.")
@@ -390,7 +414,7 @@ def download_mp3(req: MediaQueryReq):
     opts = build_ydl_opts("mp3", out_tmpl)
 
     try:
-        ydl, info = extract_with_fallback(target, opts, download=True)
+        ydl, info = run_with_multi_fallback(target, opts, download=True, quality="mp3")
         mp3_path = os.path.splitext(ydl.prepare_filename(info))[0] + ".mp3"
         if not os.path.exists(mp3_path):
             raise HTTPException(status_code=500, detail="Fichier MP3 introuvable.")
