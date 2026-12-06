@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 import yt_dlp
 
-app = FastAPI(title="GetIt yt-dlp API", version="2.3.0")
+app = FastAPI(title="GetIt yt-dlp API", version="2.3.1")
 
 app.add_middleware(
     CORSMiddleware,
@@ -384,16 +384,38 @@ def stream_mp3(q: str = Query(..., min_length=1)):
 
     try:
         run_with_multi_fallback(target, opts, download=True, quality="mp3")
-        mp3_path = os.path.join(tmp_dir, "audio.mp3")
-        if not os.path.exists(mp3_path):
-            raise HTTPException(status_code=500, detail="Flux MP3 indisponible.")
+
+        files = os.listdir(tmp_dir)
+        mp3_candidates = [os.path.join(tmp_dir, f) for f in files if f.lower().endswith(".mp3")]
+        media_path = mp3_candidates[0] if mp3_candidates else None
+        media_type = "audio/mpeg"
+
+        if not media_path:
+            raw_candidates = [
+                os.path.join(tmp_dir, f)
+                for f in files
+                if f.lower().endswith((".m4a", ".webm", ".opus", ".ogg", ".aac"))
+            ]
+            if raw_candidates:
+                media_path = raw_candidates[0]
+                ext = os.path.splitext(media_path)[1].lower()
+                media_type = {
+                    ".m4a": "audio/mp4",
+                    ".aac": "audio/aac",
+                    ".webm": "audio/webm",
+                    ".opus": "audio/ogg",
+                    ".ogg": "audio/ogg",
+                }.get(ext, "audio/mpeg")
+
+        if not media_path or not os.path.exists(media_path):
+            raise HTTPException(status_code=500, detail="Flux audio indisponible.")
 
         def iter_audio():
-            with open(mp3_path, "rb") as f:
+            with open(media_path, "rb") as f:
                 while chunk := f.read(65536):
                     yield chunk
 
-        return StreamingResponse(iter_audio(), media_type="audio/mpeg")
+        return StreamingResponse(iter_audio(), media_type=media_type)
     except HTTPException:
         raise
     except Exception as exc:
