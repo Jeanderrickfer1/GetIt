@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 import yt_dlp
 
-app = FastAPI(title="GetIt yt-dlp API", version="2.2.0")
+app = FastAPI(title="GetIt yt-dlp API", version="2.2.1")
 
 app.add_middleware(
     CORSMiddleware,
@@ -69,7 +69,7 @@ def base_yt_opts() -> dict:
         "noplaylist": True,
         "extractor_args": {
             "youtube": {
-                "player_client": ["web_safari", "mweb", "android", "web"],
+                "player_client": ["android", "web", "mweb"],
             }
         },
     }
@@ -185,21 +185,21 @@ def build_ydl_opts(quality: str, out_tmpl: str) -> dict:
 
     if quality == "mp3":
         opts.update({
-            "format": "bestaudio/best",
+            "format": "ba/b/w",
             "postprocessors": [{
                 "key": "FFmpegExtractAudio",
                 "preferredcodec": "mp3",
-                "preferredquality": "320",
+                "preferredquality": "192",
             }],
         })
     elif quality == "720p":
         opts.update({
-            "format": "bv*[height<=720]+ba/b[height<=720]/b",
+            "format": "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b/w",
             "merge_output_format": "mp4",
         })
     else:
         opts.update({
-            "format": "bv*[height<=1080]+ba/b[height<=1080]/b",
+            "format": "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b/w",
             "merge_output_format": "mp4",
         })
     return opts
