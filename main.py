@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 import yt_dlp
 
-app = FastAPI(title="GetIt yt-dlp API", version="2.2.2")
+app = FastAPI(title="GetIt yt-dlp API", version="2.2.3")
 
 app.add_middleware(
     CORSMiddleware,
@@ -62,21 +62,42 @@ def get_active_cookies_file() -> str:
     return ""
 
 
-def base_yt_opts() -> dict:
+def base_yt_opts(client_override: Optional[List[str]] = None) -> dict:
     opts = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
-        "extractor_args": {
-            "youtube": {
-                "player_client": ["web", "mweb"],
-            }
-        },
     }
+    if client_override:
+        opts["extractor_args"] = {
+            "youtube": {
+                "player_client": client_override,
+            }
+        }
     cookies_path = get_active_cookies_file()
     if cookies_path and os.path.isfile(cookies_path):
         opts["cookiefile"] = cookies_path
     return opts
+
+
+def extract_with_fallback(url: str, base_opts: dict, download: bool):
+    attempts = [
+        None,
+        ["android", "web"],
+        ["mweb", "web"],
+    ]
+    last_exc = None
+    for clients in attempts:
+        opts = dict(base_opts)
+        if clients:
+            opts["extractor_args"] = {"youtube": {"player_client": clients}}
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=download)
+                return ydl, info
+        except Exception as exc:
+            last_exc = exc
+    raise last_exc
 
 
 def format_duration(seconds: Optional[int]) -> str:
@@ -153,26 +174,25 @@ def search_entries(query: str, limit: int = 6, music_mode: bool = False) -> List
     })
 
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(target, download=False)
-            raw_entries = info.get("entries") if isinstance(info, dict) else None
-            if not raw_entries:
-                return []
+        _, info = extract_with_fallback(target, opts, download=False)
+        raw_entries = info.get("entries") if isinstance(info, dict) else None
+        if not raw_entries:
+            return []
 
-            items = []
-            for e in raw_entries:
-                if not e or not e.get("title"):
-                    continue
-                vid_id = e.get("id")
-                url = e.get("webpage_url") or e.get("url") or (f"https://www.youtube.com/watch?v={vid_id}" if vid_id else "")
-                if not url:
-                    continue
-                entry_copy = dict(e)
-                entry_copy["webpage_url"] = url
-                items.append(serialize_entry(entry_copy, query=clean_q, music_mode=music_mode))
+        items = []
+        for e in raw_entries:
+            if not e or not e.get("title"):
+                continue
+            vid_id = e.get("id")
+            url = e.get("webpage_url") or e.get("url") or (f"https://www.youtube.com/watch?v={vid_id}" if vid_id else "")
+            if not url:
+                continue
+            entry_copy = dict(e)
+            entry_copy["webpage_url"] = url
+            items.append(serialize_entry(entry_copy, query=clean_q, music_mode=music_mode))
 
-            items.sort(key=lambda x: x["relevance"], reverse=True)
-            return items
+        items.sort(key=lambda x: x["relevance"], reverse=True)
+        return items
     except yt_dlp.utils.DownloadError as exc:
         raise HTTPException(status_code=400, detail=f"Recherche impossible : {exc}")
     except Exception as exc:
@@ -211,6 +231,7 @@ def health_check():
     return {
         "status": "ok",
         "service": "GetIt yt-dlp API",
+        "yt_dlp_version": yt_dlp.version.__version__,
         "cookies_loaded": bool(cookies_path and os.path.isfile(cookies_path)),
     }
 
@@ -224,18 +245,17 @@ def media_info(req: MediaQueryReq):
     if is_url(raw):
         opts = base_yt_opts()
         try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                data = ydl.extract_info(raw, download=False)
-                item = serialize_entry(data, query=raw, music_mode=False)
-                return {
-                    "mode": "url",
-                    "title": item["title"],
-                    "thumbnail": item["thumbnail"],
-                    "extractor": item["extractor"],
-                    "duration_label": item["duration_label"],
-                    "webpage_url": item["webpage_url"],
-                    "results": [item],
-                }
+            _, data = extract_with_fallback(raw, opts, download=False)
+            item = serialize_entry(data, query=raw, music_mode=False)
+            return {
+                "mode": "url",
+                "title": item["title"],
+                "thumbnail": item["thumbnail"],
+                "extractor": item["extractor"],
+                "duration_label": item["duration_label"],
+                "webpage_url": item["webpage_url"],
+                "results": [item],
+            }
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Extraction impossible : {exc}")
 
@@ -268,18 +288,17 @@ def download_media(req: DownloadReq):
     opts = build_ydl_opts(req.quality, out_tmpl)
 
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(target_url, download=True)
-            filepath = ydl.prepare_filename(info)
-            if req.quality == "mp3":
-                filepath = os.path.splitext(filepath)[0] + ".mp3"
-            if not os.path.exists(filepath):
-                raise HTTPException(status_code=500, detail="Fichier généré introuvable.")
-            return FileResponse(
-                path=filepath,
-                filename=os.path.basename(filepath),
-                media_type="application/octet-stream",
-            )
+        ydl, info = extract_with_fallback(target_url, opts, download=True)
+        filepath = ydl.prepare_filename(info)
+        if req.quality == "mp3":
+            filepath = os.path.splitext(filepath)[0] + ".mp3"
+        if not os.path.exists(filepath):
+            raise HTTPException(status_code=500, detail="Fichier généré introuvable.")
+        return FileResponse(
+            path=filepath,
+            filename=os.path.basename(filepath),
+            media_type="application/octet-stream",
+        )
     except HTTPException:
         raise
     except Exception as exc:
@@ -300,14 +319,13 @@ def stream_video(q: str = Query(..., min_length=1)):
     opts = build_ydl_opts("720p", out_tmpl)
 
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(target, download=True)
-            filepath = ydl.prepare_filename(info)
-            if not os.path.exists(filepath):
-                mp4_fallback = os.path.join(tmp_dir, "video.mp4")
-                filepath = mp4_fallback if os.path.exists(mp4_fallback) else filepath
-            if not os.path.exists(filepath):
-                raise HTTPException(status_code=500, detail="Flux vidéo indisponible.")
+        ydl, info = extract_with_fallback(target, opts, download=True)
+        filepath = ydl.prepare_filename(info)
+        if not os.path.exists(filepath):
+            mp4_fallback = os.path.join(tmp_dir, "video.mp4")
+            filepath = mp4_fallback if os.path.exists(mp4_fallback) else filepath
+        if not os.path.exists(filepath):
+            raise HTTPException(status_code=500, detail="Flux vidéo indisponible.")
 
         def iter_video():
             with open(filepath, "rb") as f:
@@ -341,8 +359,7 @@ def stream_mp3(q: str = Query(..., min_length=1)):
     opts = build_ydl_opts("mp3", out_tmpl)
 
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            ydl.extract_info(target, download=True)
+        extract_with_fallback(target, opts, download=True)
         mp3_path = os.path.join(tmp_dir, "audio.mp3")
         if not os.path.exists(mp3_path):
             raise HTTPException(status_code=500, detail="Flux MP3 indisponible.")
@@ -373,16 +390,15 @@ def download_mp3(req: MediaQueryReq):
     opts = build_ydl_opts("mp3", out_tmpl)
 
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(target, download=True)
-            mp3_path = os.path.splitext(ydl.prepare_filename(info))[0] + ".mp3"
-            if not os.path.exists(mp3_path):
-                raise HTTPException(status_code=500, detail="Fichier MP3 introuvable.")
-            return FileResponse(
-                path=mp3_path,
-                filename=os.path.basename(mp3_path),
-                media_type="audio/mpeg",
-            )
+        ydl, info = extract_with_fallback(target, opts, download=True)
+        mp3_path = os.path.splitext(ydl.prepare_filename(info))[0] + ".mp3"
+        if not os.path.exists(mp3_path):
+            raise HTTPException(status_code=500, detail="Fichier MP3 introuvable.")
+        return FileResponse(
+            path=mp3_path,
+            filename=os.path.basename(mp3_path),
+            media_type="audio/mpeg",
+        )
     except HTTPException:
         raise
     except Exception as exc:
