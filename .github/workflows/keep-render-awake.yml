@@ -1,0 +1,19 @@
+name: Keep GetIt Render Awake
+
+on:
+  schedule:
+    - cron: "*/14 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping-render:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render health endpoint
+        env:
+          RENDER_URL: ${{ secrets.RENDER_URL }}
+        run: |
+          TARGET_URL="${RENDER_URL:-https://getit.onrender.com}/health"
+          TARGET_URL="${TARGET_URL%/}"
+          echo "Pinging ${TARGET_URL}..."
+          curl -fsS --max-time 30 "${TARGET_URL}" || echo "Render wake-up ping sent (cold start possible)."
