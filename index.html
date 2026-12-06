@@ -3,52 +3,64 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GetIt - Téléchargeur & Reconnaissance Audio IA</title>
+    <title>GetIt — Téléchargeur Vidéo, Musique Complète & IA</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
             darkMode: 'class',
-            theme: { extend: { colors: { dark: { 800: '#1e293b', 900: '#0f172a', 950: '#020617' } } } }
+            theme: {
+                extend: {
+                    colors: {
+                        dark: { 800: '#1e293b', 900: '#0f172a', 950: '#020617' }
+                    }
+                }
+            }
         }
     </script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         @keyframes pulse-slow { 0%, 100% { transform: scale(1); opacity: 0.85; } 50% { transform: scale(1.05); opacity: 1; } }
         .animate-pulse-slow { animation: pulse-slow 3s infinite ease-in-out; }
-        .glass-panel { background: rgba(30, 41, 59, 0.75); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.08); }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.82);
+            backdrop-filter: blur(14px);
+            border: 1px solid rgba(148, 163, 184, 0.14);
+        }
     </style>
 </head>
-<body class="bg-dark-950 text-slate-100 min-h-screen flex flex-col font-sans pb-28">
+<body class="bg-dark-950 text-slate-100 min-h-screen flex flex-col font-sans pb-28 selection:bg-indigo-500/30">
 
-    
     <!-- Header GetIt -->
-    <header class="sticky top-0 z-50 glass-panel border-b border-slate-800 px-4 py-3 flex items-center justify-between">
+    <header class="sticky top-0 z-50 glass-panel border-b border-slate-800/80 px-4 py-3 flex items-center justify-between">
         <div class="flex items-center space-x-3">
-            <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-purple-600 to-pink-500 flex items-center justify-center shadow-lg">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-purple-600 to-pink-500 flex items-center justify-center shadow-lg shadow-indigo-600/20">
                 <i class="fa-solid fa-bolt text-white text-lg"></i>
             </div>
             <div>
-                <h1 class="font-extrabold text-xl bg-gradient-to-r from-indigo-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">GetIt</h1>
-                <p class="text-[11px] text-slate-400">Vidéo & Musique IA</p>
+                <div class="flex items-center space-x-2">
+                    <h1 class="font-extrabold text-xl bg-gradient-to-r from-indigo-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">GetIt</h1>
+                    <span id="api-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700">API non liée</span>
+                </div>
+                <p class="text-[11px] text-slate-400">Vidéo, Musique Complète & Reconnaissance IA</p>
             </div>
         </div>
-        <button onclick="openSettings()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium border border-slate-700 flex items-center space-x-1.5">
+        <button onclick="openSettings()" class="px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 transition text-xs font-semibold border border-slate-700 flex items-center space-x-1.5">
             <i class="fa-solid fa-server text-indigo-400"></i>
             <span>API Backend</span>
         </button>
     </header>
 
-    <!-- Navigation Mobile & Desktop -->
+    <!-- Navigation -->
     <div class="max-w-3xl w-full mx-auto px-4 pt-4">
-        <div class="grid grid-cols-3 gap-1 bg-slate-900 p-1.5 rounded-xl border border-slate-800">
-            <button onclick="switchTab('downloader')" id="nav-downloader" class="py-2.5 rounded-lg text-xs font-bold bg-indigo-600 text-white shadow">
-                <i class="fa-solid fa-download mr-1"></i> Vidéos
+        <div class="grid grid-cols-3 gap-1.5 bg-slate-900/90 p-1.5 rounded-2xl border border-slate-800">
+            <button onclick="switchTab('downloader')" id="nav-downloader" class="py-2.5 rounded-xl text-xs font-bold bg-indigo-600 text-white shadow transition">
+                <i class="fa-solid fa-clapperboard mr-1.5"></i> Vidéos
             </button>
-            <button onclick="switchTab('music')" id="nav-music" class="py-2.5 rounded-lg text-xs font-bold text-slate-400">
-                <i class="fa-solid fa-music mr-1"></i> Musiques
+            <button onclick="switchTab('music')" id="nav-music" class="py-2.5 rounded-xl text-xs font-bold text-slate-400 hover:text-slate-200 transition">
+                <i class="fa-solid fa-music mr-1.5"></i> Musiques
             </button>
-            <button onclick="switchTab('shazam')" id="nav-shazam" class="py-2.5 rounded-lg text-xs font-bold text-slate-400">
-                <i class="fa-solid fa-microphone-lines mr-1"></i> Écouter IA
+            <button onclick="switchTab('shazam')" id="nav-shazam" class="py-2.5 rounded-xl text-xs font-bold text-slate-400 hover:text-slate-200 transition">
+                <i class="fa-solid fa-microphone-lines mr-1.5"></i> Écouter IA
             </button>
         </div>
     </div>
@@ -56,61 +68,86 @@
     <!-- Contenu Principal -->
     <main class="flex-1 max-w-3xl w-full mx-auto px-4 py-6">
 
-        <!-- ONGLET 1 : TÉLÉCHARGEUR VIDÉO -->
+        <!-- ONGLET 1 : VIDÉOS (LIEN OU RECHERCHE MOT-CLÉ) -->
         <section id="tab-downloader" class="space-y-5">
             <div class="text-center space-y-1">
-                <h2 class="text-2xl font-extrabold">Téléchargez avec GetIt</h2>
-                <p class="text-slate-400 text-xs">Collez un lien TikTok, YouTube, Instagram, Facebook ou X.</p>
+                <h2 class="text-2xl font-extrabold tracking-tight">Téléchargez avec GetIt</h2>
+                <p class="text-slate-400 text-xs">Collez un lien (YouTube, TikTok, Instagram, X...) ou saisissez un titre à rechercher.</p>
             </div>
 
-            <div class="glass-panel p-5 rounded-2xl space-y-4">
-                <input type="url" id="video-url-input" placeholder="Collez le lien de la vidéo ici..."
-                    class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3.5 text-sm focus:outline-none focus:border-indigo-500 text-slate-100">
-                <button onclick="analyzeVideo()" id="btn-analyze" class="w-full py-3.5 bg-gradient-to-r from-indigo-600 to-purple-600 font-bold text-sm rounded-xl shadow-lg flex items-center justify-center space-x-2">
-                    <i class="fa-solid fa-cloud-arrow-down"></i>
-                    <span>Analyser la vidéo</span>
+            <div class="glass-panel p-5 rounded-2xl space-y-3.5 shadow-xl">
+                <div class="relative">
+                    <input type="text" id="video-url-input" onkeydown="if(event.key==='Enter') analyzeVideo()"
+                        placeholder="Lien vidéo ou nom de vidéo (ex: clip officiel, tutoriel...)"
+                        class="w-full bg-slate-950/80 border border-slate-700/80 rounded-xl px-4 py-3.5 text-sm focus:outline-none focus:border-indigo-500 text-slate-100 placeholder:text-slate-500">
+                </div>
+                <button onclick="analyzeVideo()" id="btn-analyze"
+                    class="w-full py-3.5 bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:opacity-95 transition font-bold text-sm rounded-xl shadow-lg shadow-indigo-600/20 flex items-center justify-center space-x-2">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    <span>Rechercher ou analyser</span>
                 </button>
             </div>
 
-            <div id="video-result" class="hidden glass-panel p-5 rounded-2xl space-y-4">
-                <div class="flex items-center space-x-3">
-                    <img id="vid-thumb" src="" class="w-24 h-16 rounded-lg object-cover bg-slate-800">
+            <!-- Liste de propositions quand une recherche texte retourne plusieurs vidéos -->
+            <div id="video-candidates" class="hidden glass-panel p-4 rounded-2xl space-y-3">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-indigo-400">Propositions proches — Sélectionnez une vidéo</h3>
+                    <span id="candidates-count" class="text-[11px] text-slate-400"></span>
+                </div>
+                <div id="candidates-list" class="space-y-2.5"></div>
+            </div>
+
+            <!-- Média sélectionné prêt au téléchargement -->
+            <div id="video-result" class="hidden glass-panel p-5 rounded-2xl space-y-4 border border-indigo-500/30">
+                <div class="flex items-center space-x-3.5">
+                    <img id="vid-thumb" src="" alt="Miniature" class="w-24 h-16 rounded-xl object-cover bg-slate-800 shrink-0">
                     <div class="min-w-0 flex-1">
-                        <h3 id="vid-title" class="font-bold text-sm line-clamp-2">Titre</h3>
+                        <h3 id="vid-title" class="font-bold text-sm line-clamp-2 text-white">Titre</h3>
                         <p id="vid-platform" class="text-xs text-indigo-400 mt-1">Source</p>
+                        <p id="vid-url-preview" class="text-[11px] text-slate-400 truncate mt-0.5"></p>
                     </div>
                 </div>
-                <div class="grid grid-cols-3 gap-2">
-                    <button onclick="downloadMedia('1080p')" class="py-2.5 bg-indigo-600/30 border border-indigo-500/50 rounded-xl text-xs font-bold">MP4 1080p</button>
-                    <button onclick="downloadMedia('720p')" class="py-2.5 bg-slate-800 border border-slate-700 rounded-xl text-xs font-bold">MP4 720p</button>
-                    <button onclick="downloadMedia('mp3')" class="py-2.5 bg-pink-600/30 border border-pink-500/50 rounded-xl text-xs font-bold">MP3 Audio</button>
+                <div class="grid grid-cols-3 gap-2.5">
+                    <button onclick="downloadMedia('1080p')" id="dl-1080p"
+                        class="py-2.5 bg-indigo-600/25 hover:bg-indigo-600/40 transition border border-indigo-500/50 rounded-xl text-xs font-bold">
+                        MP4 1080p
+                    </button>
+                    <button onclick="downloadMedia('720p')" id="dl-720p"
+                        class="py-2.5 bg-slate-800 hover:bg-slate-700 transition border border-slate-700 rounded-xl text-xs font-bold">
+                        MP4 720p
+                    </button>
+                    <button onclick="downloadMedia('mp3')" id="dl-mp3"
+                        class="py-2.5 bg-pink-600/25 hover:bg-pink-600/40 transition border border-pink-500/50 rounded-xl text-xs font-bold">
+                        MP3 Audio
+                    </button>
                 </div>
             </div>
         </section>
 
-        <!-- ONGLET 2 : RECHERCHE MUSICALE -->
+        <!-- ONGLET 2 : RECHERCHE MUSICALE COMPLÈTE -->
         <section id="tab-music" class="hidden space-y-5">
             <div class="text-center space-y-1">
-                <h2 class="text-2xl font-extrabold">Trouver une chanson</h2>
-                <p class="text-slate-400 text-xs">Écrivez le nom de l'artiste ou du titre pour écouter et télécharger.</p>
+                <h2 class="text-2xl font-extrabold tracking-tight">Musiques complètes</h2>
+                <p class="text-slate-400 text-xs">Recherche avancée des titres complets (écoute & téléchargement MP3).</p>
             </div>
 
             <div class="glass-panel p-4 rounded-2xl flex gap-2">
-                <input type="text" id="music-query" placeholder="Ex: Fally Ipupa, Tyla, Burna Boy..."
-                    class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-indigo-500">
-                <button onclick="searchMusic()" class="px-5 py-3 bg-indigo-600 rounded-xl font-bold text-sm">
+                <input type="text" id="music-query" onkeydown="if(event.key==='Enter') searchMusic()"
+                    placeholder="Artiste, titre, feat... (ex: Fally Ipupa, Tyla)"
+                    class="flex-1 bg-slate-950/80 border border-slate-700/80 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-indigo-500">
+                <button onclick="searchMusic()" class="px-5 py-3 bg-indigo-600 hover:bg-indigo-500 transition rounded-xl font-bold text-sm">
                     <i class="fa-solid fa-magnifying-glass"></i>
                 </button>
             </div>
 
-            <div id="music-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+            <div id="music-grid" class="space-y-3"></div>
         </section>
 
         <!-- ONGLET 3 : RECONNAISSANCE AUDIO (SHAZAM IA) -->
         <section id="tab-shazam" class="hidden space-y-5">
             <div class="text-center space-y-1">
-                <h2 class="text-2xl font-extrabold">Identifier la musique</h2>
-                <p class="text-slate-400 text-xs">Appuyez sur le micro et laissez GetIt écouter la chanson.</p>
+                <h2 class="text-2xl font-extrabold tracking-tight">Identifier la musique</h2>
+                <p class="text-slate-400 text-xs">Appuyez sur le micro et laissez GetIt analyser l'audio.</p>
             </div>
 
             <div class="glass-panel p-6 rounded-3xl text-center space-y-5">
@@ -123,7 +160,7 @@
                     <h3 id="shz-status" class="font-bold text-base">Appuyez pour écouter</h3>
                     <p id="shz-sub" class="text-xs text-slate-400">Analyse acoustique par IA</p>
                 </div>
-                <canvas id="visualizer" class="w-full h-14 rounded-xl bg-slate-900 border border-slate-800"></canvas>
+                <canvas id="visualizer" class="w-full h-14 rounded-xl bg-slate-950/80 border border-slate-800"></canvas>
 
                 <div id="shz-card" class="hidden bg-slate-900 border border-slate-800 rounded-2xl p-3 flex items-center space-x-3 text-left">
                     <img id="shz-img" src="" class="w-14 h-14 rounded-xl object-cover">
@@ -140,15 +177,15 @@
     </main>
 
     <!-- Lecteur Audio Bas de Page -->
-    <div class="fixed bottom-0 left-0 right-0 glass-panel border-t border-slate-800 px-4 py-3 flex items-center justify-between z-40">
+    <div class="fixed bottom-0 left-0 right-0 glass-panel border-t border-slate-800/90 px-4 py-3 flex items-center justify-between z-40">
         <div class="flex items-center space-x-3 min-w-0 flex-1">
-            <img id="player-cover" src="https://via.placeholder.com/48/1e293b/6366f1?text=GetIt" class="w-11 h-11 rounded-lg object-cover">
+            <img id="player-cover" src="https://via.placeholder.com/48/1e293b/6366f1?text=GetIt" class="w-11 h-11 rounded-lg object-cover bg-slate-800 shrink-0">
             <div class="min-w-0">
                 <h4 id="player-title" class="text-xs font-bold truncate">GetIt Player</h4>
                 <p id="player-artist" class="text-[11px] text-slate-400 truncate">Prêt à jouer</p>
             </div>
         </div>
-        <button onclick="toggleAudio()" id="player-btn" class="w-10 h-10 rounded-full bg-indigo-600 flex items-center justify-center text-white shadow ml-3">
+        <button onclick="toggleAudio()" id="player-btn" class="w-10 h-10 rounded-full bg-indigo-600 hover:bg-indigo-500 transition flex items-center justify-center text-white shadow ml-3 shrink-0">
             <i class="fa-solid fa-play text-xs"></i>
         </button>
     </div>
@@ -156,13 +193,21 @@
     <!-- Modale Configuration Backend yt-dlp -->
     <div id="settings-modal" class="fixed inset-0 z-50 bg-black/80 hidden flex items-center justify-center p-4">
         <div class="glass-panel w-full max-w-sm rounded-3xl p-6 space-y-4">
-            <h3 class="font-bold text-base">Serveur Backend yt-dlp</h3>
-            <p class="text-xs text-slate-400">Collez l'URL de votre serveur Python (Render / Railway) pour activer le téléchargement réel :</p>
-            <input type="url" id="backend-url" placeholder="https://getit-api.onrender.com"
-                class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-100">
-            <div class="flex justify-end space-x-2">
-                <button onclick="closeSettings()" class="px-4 py-2 bg-slate-800 rounded-xl text-xs">Fermer</button>
-                <button onclick="saveSettings()" class="px-4 py-2 bg-indigo-600 rounded-xl text-xs font-bold">Sauvegarder</button>
+            <div class="flex items-center justify-between">
+                <h3 class="font-bold text-base">Serveur Backend yt-dlp</h3>
+                <span id="health-status" class="text-[11px] text-slate-400"></span>
+            </div>
+            <p class="text-xs text-slate-400">Collez l'URL de votre service Render pour les recherches avancées, morceaux complets et téléchargements :</p>
+            <input type="url" id="backend-url" placeholder="https://getit-xxxx.onrender.com"
+                class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-100">
+            <div class="flex items-center justify-between pt-1">
+                <button onclick="testBackendConnection()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 rounded-xl text-xs font-semibold text-indigo-300">
+                    Tester
+                </button>
+                <div class="flex space-x-2">
+                    <button onclick="closeSettings()" class="px-4 py-2 bg-slate-800 rounded-xl text-xs">Fermer</button>
+                    <button onclick="saveSettings()" class="px-4 py-2 bg-indigo-600 rounded-xl text-xs font-bold">Sauvegarder</button>
+                </div>
             </div>
         </div>
     </div>
@@ -172,7 +217,26 @@
     <script>
         const audio = document.getElementById('audio-player');
         let backendApi = localStorage.getItem('getit_api') || '';
+        let selectedMediaUrl = '';
+        let selectedMediaTitle = '';
+
         document.getElementById('backend-url').value = backendApi;
+        updateApiBadge();
+
+        function escapeJs(str = '') {
+            return String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        }
+
+        function updateApiBadge() {
+            const badge = document.getElementById('api-badge');
+            if (backendApi) {
+                badge.textContent = 'API Connectée';
+                badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+            } else {
+                badge.textContent = 'API non liée';
+                badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700';
+            }
+        }
 
         function switchTab(tab) {
             ['downloader', 'music', 'shazam'].forEach(t => {
@@ -186,59 +250,126 @@
             btn.classList.remove('text-slate-400');
         }
 
-        function openSettings() { document.getElementById('settings-modal').classList.remove('hidden'); }
+        function openSettings() {
+            document.getElementById('health-status').textContent = '';
+            document.getElementById('settings-modal').classList.remove('hidden');
+        }
         function closeSettings() { document.getElementById('settings-modal').classList.add('hidden'); }
         function saveSettings() {
             backendApi = document.getElementById('backend-url').value.trim().replace(/\/$/, '');
             localStorage.setItem('getit_api', backendApi);
+            updateApiBadge();
             closeSettings();
             alert('URL du serveur enregistrée !');
         }
 
-        async function analyzeVideo() {
-            const url = document.getElementById('video-url-input').value.trim();
-            if (!url) return alert('Collez un lien vidéo.');
-            const btn = document.getElementById('btn-analyze');
-            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Analyse...</span>';
-
-            if (backendApi) {
-                try {
-                    const res = await fetch(`${backendApi}/api/info`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ url })
-                    });
-                    const data = await res.json();
-                    if (!res.ok) throw new Error(data.detail || 'Erreur');
-                    document.getElementById('vid-title').innerText = data.title || 'Vidéo détectée';
-                    document.getElementById('vid-platform').innerText = 'Source : ' + (data.extractor || 'Web');
-                    if (data.thumbnail) document.getElementById('vid-thumb').src = data.thumbnail;
-                    document.getElementById('video-result').classList.remove('hidden');
-                } catch (e) {
-                    alert('Erreur serveur : ' + e.message);
-                }
-            } else {
-                document.getElementById('vid-title').innerText = 'Aperçu vidéo : ' + url.substring(0, 35) + '...';
-                document.getElementById('vid-platform').innerText = 'Configurez le serveur API Backend pour télécharger le fichier réel';
-                document.getElementById('video-result').classList.remove('hidden');
+        async function testBackendConnection() {
+            const candidate = document.getElementById('backend-url').value.trim().replace(/\/$/, '');
+            const statusEl = document.getElementById('health-status');
+            if (!candidate) return (statusEl.textContent = 'URL vide');
+            statusEl.textContent = 'Vérification...';
+            try {
+                const res = await fetch(`${candidate}/health`);
+                statusEl.textContent = res.ok ? 'En ligne ✓' : `HTTP ${res.status}`;
+            } catch {
+                statusEl.textContent = 'Injoignable (réveil possible)';
             }
-            btn.innerHTML = '<i class="fa-solid fa-cloud-arrow-down"></i> <span>Analyser la vidéo</span>';
+        }
+
+        function selectVideoCandidate(item) {
+            selectedMediaUrl = item.webpage_url || '';
+            selectedMediaTitle = item.title || 'Vidéo GetIt';
+            document.getElementById('vid-title').textContent = selectedMediaTitle;
+            document.getElementById('vid-platform').textContent = `${item.extractor || 'Web'} • ${item.duration_label || ''}`;
+            document.getElementById('vid-url-preview').textContent = selectedMediaUrl;
+            if (item.thumbnail) document.getElementById('vid-thumb').src = item.thumbnail;
+            document.getElementById('video-result').classList.remove('hidden');
+        }
+
+        async function analyzeVideo() {
+            const rawInput = document.getElementById('video-url-input').value.trim();
+            if (!rawInput) return alert('Collez un lien vidéo ou saisissez un titre à rechercher.');
+            const btn = document.getElementById('btn-analyze');
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Recherche en cours...</span>';
+            btn.disabled = true;
+
+            document.getElementById('video-candidates').classList.add('hidden');
+            document.getElementById('video-result').classList.add('hidden');
+
+            if (!backendApi) {
+                selectedMediaUrl = rawInput;
+                selectedMediaTitle = rawInput;
+                document.getElementById('vid-title').textContent = rawInput;
+                document.getElementById('vid-platform').textContent = 'Ajoutez votre URL Render dans "API Backend" pour rechercher et télécharger';
+                document.getElementById('video-result').classList.remove('hidden');
+                btn.innerHTML = '<i class="fa-solid fa-magnifying-glass"></i> <span>Rechercher ou analyser</span>';
+                btn.disabled = false;
+                return;
+            }
+
+            try {
+                const res = await fetch(`${backendApi}/api/info`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query: rawInput, limit: 6 })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.detail || 'Erreur d\'analyse');
+
+                const results = Array.isArray(data.results) && data.results.length ? data.results : [data];
+
+                if (data.mode === 'search' && results.length > 1) {
+                    const list = document.getElementById('candidates-list');
+                    list.innerHTML = '';
+                    document.getElementById('candidates-count').textContent = `${results.length} correspondances`;
+
+                    results.forEach(item => {
+                        const row = document.createElement('div');
+                        row.className = 'bg-slate-900/90 hover:bg-slate-800/90 transition border border-slate-800 rounded-xl p-2.5 flex items-center space-x-3';
+                        row.innerHTML = `
+                            <img src="${item.thumbnail || ''}" class="w-20 h-12 rounded-lg object-cover bg-slate-800 shrink-0">
+                            <div class="flex-1 min-w-0">
+                                <h4 class="text-xs font-bold text-white line-clamp-1">${item.title}</h4>
+                                <p class="text-[11px] text-indigo-400 truncate">${item.uploader || 'Créateur'} • ${item.duration_label || ''}</p>
+                            </div>
+                            <button onclick='selectVideoCandidate(${JSON.stringify(item).replace(/'/g, "&apos;")})'
+                                class="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold shrink-0">
+                                Choisir
+                            </button>`;
+                        list.appendChild(row);
+                    });
+                    document.getElementById('video-candidates').classList.remove('hidden');
+                }
+
+                selectVideoCandidate(results[0]);
+            } catch (e) {
+                alert('Erreur serveur : ' + e.message);
+            } finally {
+                btn.innerHTML = '<i class="fa-solid fa-magnifying-glass"></i> <span>Rechercher ou analyser</span>';
+                btn.disabled = false;
+            }
         }
 
         async function downloadMedia(quality) {
-            const url = document.getElementById('video-url-input').value.trim();
-            if (!backendApi) return alert('Ajoutez d\'abord l\'URL de votre serveur Python dans "API Backend" en haut à droite.');
+            const target = selectedMediaUrl || document.getElementById('video-url-input').value.trim();
+            if (!target) return alert('Sélectionnez ou saisissez d\'abord une vidéo.');
+            if (!backendApi) return alert('Ajoutez d\'abord l\'URL de votre serveur Render dans "API Backend".');
+
             try {
                 const res = await fetch(`${backendApi}/api/download`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ url, quality })
+                    body: JSON.stringify({ url: target, quality, title: selectedMediaTitle })
                 });
-                if (!res.ok) throw new Error('Échec du téléchargement');
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || 'Échec du téléchargement');
+                }
                 const blob = await res.blob();
                 const link = document.createElement('a');
                 link.href = URL.createObjectURL(blob);
-                link.download = `GetIt_${quality}.${quality === 'mp3' ? 'mp3' : 'mp4'}`;
+                const cleanName = (selectedMediaTitle || `GetIt_${quality}`).replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
+                link.download = `${cleanName}.${quality === 'mp3' ? 'mp3' : 'mp4'}`;
                 link.click();
             } catch (e) {
                 alert('Erreur : ' + e.message);
@@ -248,7 +379,56 @@
         async function searchMusic() {
             const q = document.getElementById('music-query').value.trim() || 'Afrobeats';
             const grid = document.getElementById('music-grid');
-            grid.innerHTML = '<p class="text-xs text-slate-400 text-center col-span-2 py-4">Recherche sur GetIt...</p>';
+            grid.innerHTML = '<p class="text-xs text-slate-400 text-center py-6">Recherche approfondie de morceaux complets...</p>';
+
+            if (backendApi) {
+                try {
+                    const res = await fetch(`${backendApi}/api/search-music`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ query: q, limit: 6 })
+                    });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.detail || 'Erreur recherche musicale');
+
+                    const tracks = data.results || [];
+                    if (!tracks.length) {
+                        grid.innerHTML = '<p class="text-xs text-slate-400 text-center py-6">Aucune chanson complète trouvée.</p>';
+                        return;
+                    }
+
+                    grid.innerHTML = '';
+                    tracks.forEach(t => {
+                        const streamUrl = `${backendApi}/api/stream-mp3?q=${encodeURIComponent(t.webpage_url || t.title)}`;
+                        const div = document.createElement('div');
+                        div.className = 'glass-panel p-3.5 rounded-2xl flex items-center justify-between space-x-3';
+                        div.innerHTML = `
+                            <img src="${t.thumbnail || ''}" class="w-14 h-14 rounded-xl object-cover bg-slate-800 shrink-0">
+                            <div class="flex-1 min-w-0">
+                                <h4 class="font-bold text-xs text-white line-clamp-1">${t.title}</h4>
+                                <p class="text-[11px] text-indigo-400 truncate">${t.uploader} • ${t.duration_label}</p>
+                                <span class="text-[10px] text-emerald-400 font-medium">Titre complet MP3</span>
+                            </div>
+                            <div class="flex space-x-1.5 shrink-0">
+                                <button onclick="playAudio('${escapeJs(streamUrl)}', '${escapeJs(t.title)}', '${escapeJs(t.uploader)}', '${escapeJs(t.thumbnail || '')}')"
+                                    class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold flex items-center space-x-1">
+                                    <i class="fa-solid fa-play"></i><span>Écouter</span>
+                                </button>
+                                <button onclick="downloadFullMp3('${escapeJs(t.webpage_url || t.title)}', '${escapeJs(t.title)}')"
+                                    class="px-3 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-xs font-bold flex items-center space-x-1">
+                                    <i class="fa-solid fa-download"></i><span>MP3</span>
+                                </button>
+                            </div>`;
+                        grid.appendChild(div);
+                    });
+                    return;
+                } catch (e) {
+                    grid.innerHTML = `<p class="text-xs text-red-400 text-center py-6">${e.message}</p>`;
+                    return;
+                }
+            }
+
+            // Repli iTunes si aucune API Backend n'est encore configurée
             const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=8`);
             const data = await res.json();
             grid.innerHTML = '';
@@ -260,21 +440,46 @@
                     <div class="flex-1 min-w-0">
                         <h4 class="font-bold text-xs truncate">${s.trackName}</h4>
                         <p class="text-[11px] text-indigo-400 truncate">${s.artistName}</p>
+                        <span class="text-[10px] text-amber-400">Extrait 30s — reliez API Backend pour le titre complet</span>
                     </div>
                     <div class="flex space-x-1.5">
-                        <button onclick="playAudio('${s.previewUrl}', '${s.trackName.replace(/'/g, "\\'")}', '${s.artistName.replace(/'/g, "\\'")}', '${s.artworkUrl100}')" class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-xs"><i class="fa-solid fa-play"></i></button>
+                        <button onclick="playAudio('${escapeJs(s.previewUrl)}', '${escapeJs(s.trackName)}', '${escapeJs(s.artistName)}', '${escapeJs(s.artworkUrl100)}')"
+                            class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-xs"><i class="fa-solid fa-play"></i></button>
                         <a href="${s.previewUrl}" download class="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center text-xs"><i class="fa-solid fa-download"></i></a>
                     </div>`;
                 grid.appendChild(div);
             });
         }
 
+        async function downloadFullMp3(targetQuery, titleLabel) {
+            if (!backendApi) return alert('Configurez d\'abord l\'URL de votre serveur Render dans "API Backend".');
+            try {
+                const res = await fetch(`${backendApi}/api/download-mp3`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query: targetQuery })
+                });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || 'Échec du téléchargement MP3');
+                }
+                const blob = await res.blob();
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(blob);
+                const safeName = (titleLabel || 'GetIt_Audio').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
+                link.download = `${safeName}.mp3`;
+                link.click();
+            } catch (e) {
+                alert('Erreur : ' + e.message);
+            }
+        }
+
         function playAudio(url, title, artist, cover) {
             audio.src = url;
             audio.play();
-            document.getElementById('player-title').innerText = title;
-            document.getElementById('player-artist').innerText = artist;
-            document.getElementById('player-cover').src = cover;
+            document.getElementById('player-title').textContent = title;
+            document.getElementById('player-artist').textContent = artist;
+            if (cover) document.getElementById('player-cover').src = cover;
             document.getElementById('player-btn').innerHTML = '<i class="fa-solid fa-pause text-xs"></i>';
         }
 
@@ -293,22 +498,27 @@
         async function startListening() {
             if (listening) return;
             listening = true;
-            document.getElementById('shz-status').innerText = 'Écoute du micro...';
+            document.getElementById('shz-status').textContent = 'Écoute du micro...';
             document.getElementById('shz-card').classList.add('hidden');
             try { await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) {}
             animateCanvas();
             setTimeout(() => {
                 listening = false;
-                document.getElementById('shz-status').innerText = 'Chanson trouvée !';
-                document.getElementById('shz-track').innerText = 'Water';
-                document.getElementById('shz-artist').innerText = 'Tyla';
+                document.getElementById('shz-status').textContent = 'Chanson trouvée !';
+                document.getElementById('shz-track').textContent = 'Water';
+                document.getElementById('shz-artist').textContent = 'Tyla';
                 document.getElementById('shz-img').src = 'https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/4a/1b/30/4a1b305b-813c-7832-6804-954f9104b2b9/196871531636.jpg/100x100bb.jpg';
                 document.getElementById('shz-card').classList.remove('hidden');
             }, 4000);
         }
 
         function playFoundTrack() {
-            playAudio('https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview126/v4/3c/6e/d3/3c6ed355-6b45-6677-2e11-1c2514b823e2/mza_10825700762143491957.plus.aac.p.m4a', 'Water', 'Tyla', 'https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/4a/1b/30/4a1b305b-813c-7832-6804-954f9104b2b9/196871531636.jpg/100x100bb.jpg');
+            playAudio(
+                'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview126/v4/3c/6e/d3/3c6ed355-6b45-6677-2e11-1c2514b823e2/mza_10825700762143491957.plus.aac.p.m4a',
+                'Water',
+                'Tyla',
+                'https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/4a/1b/30/4a1b305b-813c-7832-6804-954f9104b2b9/196871531636.jpg/100x100bb.jpg'
+            );
         }
 
         function animateCanvas() {
@@ -318,7 +528,7 @@
             function frame() {
                 if (!listening) return ctx.clearRect(0, 0, c.width, c.height);
                 requestAnimationFrame(frame);
-                ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, c.width, c.height);
+                ctx.fillStyle = '#020617'; ctx.fillRect(0, 0, c.width, c.height);
                 ctx.fillStyle = '#6366f1';
                 for (let i = 0; i < 24; i++) {
                     const h = Math.random() * c.height * 0.8 + 4;
