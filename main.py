@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 import yt_dlp
 
-app = FastAPI(title="GetIt yt-dlp API", version="2.3.3")
+app = FastAPI(title="GetIt yt-dlp API", version="2.3.4")
 
 app.add_middleware(
     CORSMiddleware,
@@ -419,6 +419,42 @@ def search_music(req: MediaQueryReq):
     return {"query": req.query.strip(), "results": results}
 
 
+@app.get("/api/audio-url")
+def get_audio_url(q: str = Query(..., min_length=1)):
+    target = q.strip() if is_url(q) else None
+    if not target:
+        matches = search_entries(q, limit=1, music_mode=True)
+        if not matches:
+            raise HTTPException(status_code=404, detail="Chanson introuvable.")
+        target = matches[0]["webpage_url"]
+
+    opts = base_yt_opts(use_cookies=True)
+    opts.update({
+        "format": "bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio/best",
+        "skip_download": True,
+    })
+
+    try:
+        _, info = run_with_multi_fallback(target, opts, download=False, quality="mp3")
+        if isinstance(info, dict) and info.get("entries"):
+            info = info["entries"][0]
+
+        direct_url = info.get("url") if isinstance(info, dict) else None
+        if not direct_url:
+            raise HTTPException(status_code=404, detail="URL audio directe introuvable.")
+
+        return {
+            "url": direct_url,
+            "title": info.get("title") or q,
+            "uploader": info.get("uploader") or info.get("channel") or "Créateur",
+            "ext": info.get("ext") or "audio",
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Extraction URL audio impossible : {exc}")
+
+
 @app.get("/api/stream-mp3")
 def stream_mp3(q: str = Query(..., min_length=1)):
     target = q.strip() if is_url(q) else None
@@ -430,7 +466,6 @@ def stream_mp3(q: str = Query(..., min_length=1)):
 
     tmp_dir = tempfile.mkdtemp(prefix="getit_stream_")
     out_tmpl = os.path.join(tmp_dir, "audio.%(ext)s")
-    # Pas de ré-encodage MP3 lourd sur le flux : envoi direct du flux audio natif lisible par le navigateur
     opts = build_ydl_opts("mp3", out_tmpl, convert_mp3=False)
 
     try:
