@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 import yt_dlp
 
-app = FastAPI(title="GetIt yt-dlp API", version="2.3.4")
+app = FastAPI(title="GetIt yt-dlp API", version="2.3.5")
 
 app.add_middleware(
     CORSMiddleware,
@@ -265,23 +265,31 @@ def build_ydl_opts(quality: str, out_tmpl: str, convert_mp3: bool = True) -> dic
 
 def _pick_audio_file(tmp_dir: str):
     if not os.path.isdir(tmp_dir):
-        return None, "audio/mpeg"
-    files = [os.path.join(tmp_dir, f) for f in os.listdir(tmp_dir) if os.path.isfile(os.path.join(tmp_dir, f))]
-    mp3s = [p for p in files if p.lower().endswith(".mp3")]
+        return None, "audio/mpeg", []
+    created = [
+        os.path.join(tmp_dir, f)
+        for f in os.listdir(tmp_dir)
+        if os.path.isfile(os.path.join(tmp_dir, f)) and os.path.getsize(os.path.join(tmp_dir, f)) > 0
+    ]
+    if not created:
+        return None, "audio/mpeg", []
+
+    mp3s = [p for p in created if p.lower().endswith(".mp3")]
     if mp3s:
-        return mp3s[0], "audio/mpeg"
-    raws = [p for p in files if p.lower().endswith((".m4a", ".webm", ".opus", ".ogg", ".aac"))]
-    if raws:
-        ext = os.path.splitext(raws[0])[1].lower()
-        mime = {
-            ".m4a": "audio/mp4",
-            ".aac": "audio/aac",
-            ".webm": "audio/webm",
-            ".opus": "audio/ogg",
-            ".ogg": "audio/ogg",
-        }.get(ext, "audio/mpeg")
-        return raws[0], mime
-    return None, "audio/mpeg"
+        return mp3s[0], "audio/mpeg", created
+
+    raws = [p for p in created if p.lower().endswith((".m4a", ".webm", ".opus", ".ogg", ".aac", ".mp4"))]
+    target = raws[0] if raws else created[0]
+    ext = os.path.splitext(target)[1].lower()
+    mime = {
+        ".m4a": "audio/mp4",
+        ".mp4": "audio/mp4",
+        ".aac": "audio/aac",
+        ".webm": "audio/webm",
+        ".opus": "audio/ogg",
+        ".ogg": "audio/ogg",
+    }.get(ext, "application/octet-stream")
+    return target, mime, created
 
 
 @app.get("/health")
@@ -349,18 +357,22 @@ def download_media(req: DownloadReq):
     try:
         ydl, info = run_with_multi_fallback(target_url, opts, download=True, quality=req.quality)
         if req.quality == "mp3":
-            filepath, _ = _pick_audio_file(tmp_dir)
+            filepath, _, created_files = _pick_audio_file(tmp_dir)
             safe_name = re.sub(r'[\\/*?:"<>|]+', "_", (req.title or info.get("title") or "audio"))[:65] + ".mp3"
         else:
             filepath = ydl.prepare_filename(info)
             if not os.path.exists(filepath):
                 mp4_fallback = os.path.join(tmp_dir, "media.mp4")
                 filepath = mp4_fallback if os.path.exists(mp4_fallback) else filepath
+            created_files = []
             safe_name = os.path.basename(filepath)
 
         if not filepath or not os.path.exists(filepath):
             shutil.rmtree(tmp_dir, ignore_errors=True)
-            raise HTTPException(status_code=500, detail="Fichier généré introuvable.")
+            raise HTTPException(
+                status_code=500,
+                detail=f"Fichier généré introuvable (fichiers: {[os.path.basename(x) for x in created_files]}).",
+            )
 
         return FileResponse(
             path=filepath,
@@ -470,10 +482,13 @@ def stream_mp3(q: str = Query(..., min_length=1)):
 
     try:
         run_with_multi_fallback(target, opts, download=True, quality="mp3")
-        media_path, media_type = _pick_audio_file(tmp_dir)
+        media_path, media_type, created_files = _pick_audio_file(tmp_dir)
         if not media_path or not os.path.exists(media_path):
             shutil.rmtree(tmp_dir, ignore_errors=True)
-            raise HTTPException(status_code=500, detail="Flux audio indisponible.")
+            raise HTTPException(
+                status_code=500,
+                detail=f"Flux audio indisponible (fichiers: {[os.path.basename(x) for x in created_files]}).",
+            )
 
         def iter_audio():
             try:
@@ -506,10 +521,13 @@ def download_mp3(req: MediaQueryReq):
 
     try:
         _, info = run_with_multi_fallback(target, opts, download=True, quality="mp3")
-        mp3_path, _ = _pick_audio_file(tmp_dir)
+        mp3_path, _, created_files = _pick_audio_file(tmp_dir)
         if not mp3_path or not os.path.exists(mp3_path):
             shutil.rmtree(tmp_dir, ignore_errors=True)
-            raise HTTPException(status_code=500, detail="Fichier MP3 introuvable.")
+            raise HTTPException(
+                status_code=500,
+                detail=f"Fichier MP3 introuvable (fichiers: {[os.path.basename(x) for x in created_files]}).",
+            )
 
         ext = os.path.splitext(mp3_path)[1] or ".mp3"
         title_clean = re.sub(r'[\\/*?:"<>|]+', "_", (info.get("title") or req.query or "audio")).strip()[:65]
