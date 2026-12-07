@@ -229,6 +229,7 @@
         let backendApi = localStorage.getItem('getit_api') || 'https://getit-nqbs.onrender.com';
         let selectedMediaUrl = '';
         let selectedMediaTitle = '';
+        let playToken = 0;
 
         document.getElementById('backend-url').value = backendApi;
         updateApiBadge();
@@ -320,6 +321,7 @@
             if (!target) return alert('Sélectionnez ou saisissez d\'abord une vidéo.');
             if (!backendApi) return alert('Ajoutez d\'abord l\'URL de votre serveur Render dans "API Backend".');
 
+            playToken += 1;
             audio.pause();
             document.getElementById('player-btn').innerHTML = '<i class="fa-solid fa-play text-xs"></i>';
 
@@ -485,7 +487,7 @@
                         playBtn.className = 'px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold flex items-center space-x-1';
                         playBtn.innerHTML = '<i class="fa-solid fa-play"></i><span>Écouter</span>';
                         playBtn.addEventListener('click', () => {
-                            playAudio(streamUrl, t.title || 'Titre inconnu', t.uploader || 'Créateur', t.thumbnail || '');
+                            playAudio(streamUrl, t.title || 'Titre inconnu', t.uploader || 'Créateur', t.thumbnail || '', targetQuery);
                         });
 
                         const dlBtn = document.createElement('button');
@@ -572,25 +574,66 @@
             }
         }
 
-        function playAudio(url, title, artist, cover) {
+        async function playAudio(url, title, artist, cover, queryHint = '') {
+            const currentToken = ++playToken;
             videoPlayer.pause();
             audio.pause();
             audio.removeAttribute('src');
             audio.load();
 
             document.getElementById('player-title').textContent = title;
-            document.getElementById('player-artist').textContent = 'Préparation du flux audio...';
+            document.getElementById('player-artist').textContent = 'Connexion au flux direct...';
             if (cover) document.getElementById('player-cover').src = cover;
 
-            audio.src = url;
+            let qParam = queryHint;
+            if (!qParam) {
+                try {
+                    const parsed = new URL(url, window.location.origin);
+                    qParam = parsed.searchParams.get('q') || '';
+                } catch (_) {}
+            }
+
+            let playbackUrl = url;
+            if (backendApi && qParam) {
+                try {
+                    const res = await fetch(`${backendApi}/api/audio-url?q=${encodeURIComponent(qParam)}`);
+                    if (currentToken !== playToken) return;
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (data && data.url) {
+                            playbackUrl = data.url;
+                        }
+                    }
+                } catch (_) {}
+            }
+
+            if (currentToken !== playToken) return;
+            audio.src = playbackUrl;
             audio.load();
-            audio.play().then(() => {
+
+            try {
+                await audio.play();
+                if (currentToken !== playToken) return;
                 document.getElementById('player-artist').textContent = artist;
                 document.getElementById('player-btn').innerHTML = '<i class="fa-solid fa-pause text-xs"></i>';
-            }).catch(() => {
+            } catch (_) {
+                if (currentToken !== playToken) return;
+                if (playbackUrl !== url) {
+                    document.getElementById('player-artist').textContent = 'Lecture via relais serveur...';
+                    audio.src = url;
+                    audio.load();
+                    try {
+                        await audio.play();
+                        if (currentToken !== playToken) return;
+                        document.getElementById('player-artist').textContent = artist;
+                        document.getElementById('player-btn').innerHTML = '<i class="fa-solid fa-pause text-xs"></i>';
+                        return;
+                    } catch (__) {}
+                }
+                if (currentToken !== playToken) return;
                 document.getElementById('player-artist').textContent = 'Lecture impossible ou blocage YouTube';
                 document.getElementById('player-btn').innerHTML = '<i class="fa-solid fa-play text-xs"></i>';
-            });
+            }
         }
 
         function toggleAudio() {
